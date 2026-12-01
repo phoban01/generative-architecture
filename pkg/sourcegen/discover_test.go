@@ -21,12 +21,13 @@ func stubRoot(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
 	all := map[string]string{
-		"go.mod":                   "module sigs.k8s.io/controller-runtime\n\ngo 1.25.0\n",
-		"go.sum":                   "",
-		"alias.go":                 "package controllerruntime\nimport \"sigs.k8s.io/controller-runtime/pkg/manager\"\ntype Manager = manager.Manager\n",
-		"pkg/manager/manager.go":   "package manager\nimport \"sigs.k8s.io/controller-runtime/pkg/client\"\ntype Manager interface{ GetClient() client.Client; GetAPIReader() client.Reader }\n",
-		"pkg/reconcile/types.go":   "package reconcile\nimport \"context\"\ntype Request struct{}\ntype Result struct{}\ntype Reconciler interface{ Reconcile(context.Context, Request) (Result, error) }\n",
-		"pkg/client/interfaces.go": "package client\ntype Reader interface{ Get() error }\ntype Client interface{ Reader; Update() error }\n",
+		"go.mod":                    "module sigs.k8s.io/controller-runtime\n\ngo 1.25.0\n",
+		"go.sum":                    "",
+		"alias.go":                  "package controllerruntime\nimport \"sigs.k8s.io/controller-runtime/pkg/manager\"\ntype Manager = manager.Manager\n",
+		"pkg/manager/manager.go":    "package manager\nimport \"sigs.k8s.io/controller-runtime/pkg/client\"\ntype Manager interface{ GetClient() client.Client; GetAPIReader() client.Reader }\n",
+		"pkg/reconcile/types.go":    "package reconcile\nimport \"context\"\ntype Request struct{}\ntype Result struct{}\ntype Reconciler interface{ Reconcile(context.Context, Request) (Result, error) }\n",
+		"pkg/client/interfaces.go":  "package client\ntype Reader interface{ Get() error }\ntype Client interface{ Reader; Update() error }\n",
+		"pkg/controller/options.go": "package controller\nimport \"sigs.k8s.io/controller-runtime/pkg/reconcile\"\ntype TypedOptions[request comparable] struct{ MaxConcurrentReconciles int }\ntype Options = TypedOptions[reconcile.Request]\n",
 	}
 	for path, body := range files {
 		all[path] = body
@@ -232,8 +233,6 @@ func TestDiscoverControllersFailsClosed(t *testing.T) {
 		want  string
 	}{
 		{"same name in two packages", map[string]string{"a/controller.go": stubController, "b/controller.go": stubController}, "share the name"},
-		{"setup with another signature", map[string]string{"demo/controller.go": strings.Replace(stubController, "SetupWithManager(mgr ctrl.Manager) error", "SetupWithManager(mgr ctrl.Manager, name string) error", 1)}, "exactly one controller-runtime Manager"},
-		{"setup promoted from an embedded type", map[string]string{"demo/controller.go": strings.Replace(strings.Replace(stubController, "func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error { return nil }\n", "", 1), "type Reconciler struct{ Client client.Client }", "type Base struct{}\nfunc (Base) SetupWithManager(mgr ctrl.Manager) error { return nil }\ntype Reconciler struct{ Base; Client client.Client }", 1)}, "not promoted"},
 		{"empty marker", map[string]string{"demo/controller.go": strings.Replace(stubController, "// Reconciler reconciles things.", "// +arch:controller=", 1)}, "missing argument"},
 		{"non-local pattern", nil, "explicit local package paths"},
 	} {
@@ -266,4 +265,41 @@ func lineOf(t *testing.T, path, text string) int {
 	}
 	t.Fatalf("%s not found in %s", text, path)
 	return 0
+}
+
+// TestDiscoverSetupShape accepts the Cluster API setup signature and reports
+// other shapes as located diagnostics, so one odd setup does not stop the
+// read of the module.
+func TestDiscoverSetupShape(t *testing.T) {
+	clusterAPI := strings.Replace(stubController, "SetupWithManager(mgr ctrl.Manager) error", "SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options) error", 1)
+	clusterAPI = strings.Replace(clusterAPI, `import (`, "import (\n \"sigs.k8s.io/controller-runtime/pkg/controller\"", 1)
+	d, err := Discover(stubRoot(t, map[string]string{"demo/controller.go": clusterAPI}), []string{"./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Controllers) != 1 || d.Controllers[0].Setup == nil || len(d.Diagnostics) != 0 {
+		t.Fatalf("the Cluster API setup signature was not accepted: %+v %+v", d.Controllers, d.Diagnostics)
+	}
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"another parameter", strings.Replace(stubController, "SetupWithManager(mgr ctrl.Manager) error", "SetupWithManager(mgr ctrl.Manager, name string) error", 1), "not string"},
+		{"two managers", strings.Replace(stubController, "SetupWithManager(mgr ctrl.Manager) error", "SetupWithManager(mgr, other ctrl.Manager) error", 1), "exactly one controller-runtime Manager"},
+		{"promoted from an embedded type", strings.Replace(strings.Replace(stubController, "func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error { return nil }\n", "", 1), "type Reconciler struct{ Client client.Client }", "type Base struct{}\nfunc (Base) SetupWithManager(mgr ctrl.Manager) error { return nil }\ntype Reconciler struct{ Base; Client client.Client }", 1), "not promoted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := Discover(stubRoot(t, map[string]string{"demo/controller.go": tc.src}), []string{"./..."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(d.Controllers) != 1 || d.Controllers[0].Setup != nil {
+				t.Fatalf("controller not recorded without a setup: %+v", d.Controllers)
+			}
+			if len(d.Diagnostics) != 1 || d.Diagnostics[0].Construct != "setup" || !strings.Contains(d.Diagnostics[0].Reason, tc.want) || d.Diagnostics[0].File != "demo/controller.go" || d.Diagnostics[0].Line == 0 {
+				t.Fatalf("want a located setup diagnostic containing %q, got %+v", tc.want, d.Diagnostics)
+			}
+		})
+	}
 }

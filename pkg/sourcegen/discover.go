@@ -182,9 +182,13 @@ func Discover(root string, patterns []string) (Discovery, error) {
 						d.Diagnostics = append(d.Diagnostics, diagnostic(root, p, ts, "injection", fmt.Sprintf("reconciler %s receives no client: expected an exported field of type client.Client, client.Reader or dynamic.Interface", c.ID)))
 					}
 					var setup *ast.FuncDecl
-					c.Setup, setup, err = setupMethod(root, p, n)
+					var shape *goflow.Diagnostic
+					c.Setup, setup, shape, err = setupMethod(root, p, ts, n)
 					if err != nil {
 						return d, err
+					}
+					if shape != nil {
+						d.Diagnostics = append(d.Diagnostics, shape)
 					}
 					if setup != nil {
 						d.Diagnostics = append(d.Diagnostics, setupClients(root, p, setup)...)
@@ -356,15 +360,17 @@ func provenance(root string, p *packages.Package, pos token.Pos, hashes map[stri
 
 // setupMethod locates SetupWithManager on the reconciler. The method must be
 // declared on the type itself (a setup promoted from an embedded helper hides
-// project-specific wiring) and take exactly one controller-runtime Manager; a
-// method of that name with another signature is an error rather than a
-// silently missing setup. The source hash covers the method declaration so
-// receipts detect edits to the setup.
-func setupMethod(root string, p *packages.Package, n *types.Named) (*ir.Source, *ast.FuncDecl, error) {
+// project-specific wiring) and take one controller-runtime Manager, alone or
+// with a context and controller options as Cluster API providers do. A method
+// of that name with another shape is a located diagnostic and the controller
+// is recorded without a setup, so the rest of the module is still read. The
+// source hash covers the method declaration so receipts detect edits to the
+// setup.
+func setupMethod(root string, p *packages.Package, ts *ast.TypeSpec, n *types.Named) (*ir.Source, *ast.FuncDecl, *goflow.Diagnostic, error) {
 	obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(n), true, p.Types, "SetupWithManager")
 	fn, ok := obj.(*types.Func)
 	if !ok {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	sig := fn.Type().(*types.Signature)
 	recv := sig.Recv().Type()
@@ -372,24 +378,59 @@ func setupMethod(root string, p *packages.Package, n *types.Named) (*ir.Source, 
 		recv = ptr.Elem()
 	}
 	if !types.Identical(recv, n) {
-		return nil, nil, fmt.Errorf("%s: SetupWithManager must be declared on %s, not promoted from an embedded type", p.Fset.Position(fn.Pos()), qualified(n))
+		return nil, nil, diagnostic(root, p, ts, "setup", fmt.Sprintf("SetupWithManager must be declared on %s, not promoted from an embedded type", qualified(n))), nil
 	}
-	if sig.Params().Len() != 1 || sig.Variadic() || !managerTypes[types.TypeString(types.Unalias(sig.Params().At(0).Type()), nil)] {
-		return nil, nil, fmt.Errorf("%s: %s.SetupWithManager must take exactly one controller-runtime Manager", p.Fset.Position(fn.Pos()), qualified(n))
-	}
+	var fd *ast.FuncDecl
 	for _, file := range p.Syntax {
 		for _, decl := range file.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Recv == nil || p.TypesInfo.Defs[fd.Name] != fn {
-				continue
+			if d, ok := decl.(*ast.FuncDecl); ok && d.Recv != nil && p.TypesInfo.Defs[d.Name] == fn {
+				fd = d
 			}
-			loc := p.Fset.Position(fd.Pos())
-			rel, err := filepath.Rel(root, loc.Filename)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &ir.Source{File: filepath.ToSlash(rel), Line: loc.Line, SHA256: goflow.Hash([]byte(goflow.Code(fd)))}, fd, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("%s: SetupWithManager declaration of %s not found in its package", p.Fset.Position(fn.Pos()), qualified(n))
+	if fd == nil {
+		return nil, nil, nil, fmt.Errorf("%s: SetupWithManager declaration of %s not found in its package", p.Fset.Position(fn.Pos()), qualified(n))
+	}
+	if reason := setupSignature(sig); reason != "" {
+		return nil, nil, diagnostic(root, p, fd.Type, "setup", fmt.Sprintf("%s.SetupWithManager %s", qualified(n), reason)), nil
+	}
+	loc := p.Fset.Position(fd.Pos())
+	rel, err := filepath.Rel(root, loc.Filename)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return &ir.Source{File: filepath.ToSlash(rel), Line: loc.Line, SHA256: goflow.Hash([]byte(goflow.Code(fd)))}, fd, nil, nil
+}
+
+// optionsTypes are the accepted types of a controller options parameter.
+// controller.Options is an alias of TypedOptions[reconcile.Request].
+var optionsTypes = map[string]bool{
+	"sigs.k8s.io/controller-runtime/pkg/controller.Options":                                                            true,
+	"sigs.k8s.io/controller-runtime/pkg/controller.TypedOptions[sigs.k8s.io/controller-runtime/pkg/reconcile.Request]": true,
+}
+
+// setupSignature checks the parameters of a setup method: exactly one
+// controller-runtime Manager, and otherwise only a context.Context and
+// controller options, the shape Cluster API providers use. It returns the
+// reason the signature is rejected, or "".
+func setupSignature(sig *types.Signature) string {
+	if sig.Variadic() {
+		return "must not be variadic"
+	}
+	managers := 0
+	for i := 0; i < sig.Params().Len(); i++ {
+		t := sig.Params().At(i).Type()
+		name := types.TypeString(types.Unalias(t), nil)
+		switch {
+		case managerTypes[name]:
+			managers++
+		case name == "context.Context", optionsTypes[name], optionsTypes[types.TypeString(t, nil)]:
+		default:
+			return fmt.Sprintf("must take a controller-runtime Manager, a context and controller options only, not %s", types.TypeString(t, nil))
+		}
+	}
+	if managers != 1 {
+		return "must take exactly one controller-runtime Manager"
+	}
+	return ""
 }

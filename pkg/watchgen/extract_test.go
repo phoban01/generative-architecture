@@ -449,3 +449,27 @@ func TestPreambleSummarizesSetupStatements(t *testing.T) {
 		t.Fatalf("field index %+v", s)
 	}
 }
+
+// TestClusterAPISetupSignature reads a setup that takes a context, the
+// manager and controller options, and passes the options on to the builder.
+func TestClusterAPISetupSignature(t *testing.T) {
+	source, resources := fixture(t)
+	changed := strings.Replace(string(source), "SetupWithManager(mgr ctrl.Manager) error", "SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options) error", 1)
+	changed = strings.Replace(changed, "import (", "import (\n controller \"sigs.k8s.io/controller-runtime/pkg/controller\"", 1)
+	changed = strings.Replace(changed, "Complete(r)", "WithOptions(options).Complete(r)", 1)
+	result, err := watchgen.Extract([]byte(changed), "DatabaseReconciler", "SetupWithManager", resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rules) != 2 || result.Options == nil || len(result.Options) != 0 {
+		t.Fatalf("wrong result for the Cluster API setup shape: %+v", result)
+	}
+	for _, bad := range []string{
+		strings.Replace(changed, "options controller.Options", "options string", 1),
+		strings.Replace(changed, "WithOptions(options)", "WithOptions(other)", 1),
+	} {
+		if _, err := watchgen.Extract([]byte(bad), "DatabaseReconciler", "SetupWithManager", resources); err == nil {
+			t.Fatalf("unsupported setup accepted:\n%s", bad)
+		}
+	}
+}

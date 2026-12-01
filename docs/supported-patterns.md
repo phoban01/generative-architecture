@@ -63,12 +63,16 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 ```
 
-It takes exactly one controller-runtime `Manager` (`ctrl.Manager` or
-`manager.Manager`) and ends in `Complete(r)`. Its body is read by `watchgen`,
-which accepts a builder chain and the unstructured-object preamble documented
-there. A method named `SetupWithManager` with another signature, or one
-promoted from an embedded base type, is an error: a shared base would hide the
-project's wiring.
+It takes one controller-runtime `Manager` (`ctrl.Manager` or
+`manager.Manager`) and ends in `Complete(r)`. The Cluster API shape
+`SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options)`
+is accepted too; `WithOptions(options)` with that parameter records no option
+values, so the project declaration supplies the worker count. Its body is read
+by `watchgen`, which accepts a builder chain and the unstructured-object
+preamble documented there. A method named `SetupWithManager` with another
+signature, or one promoted from an embedded base type, is a located `setup`
+diagnostic and the controller is recorded without watches: a shared base would
+hide the project's wiring.
 
 ### Map functions
 

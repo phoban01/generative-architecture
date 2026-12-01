@@ -153,13 +153,33 @@ func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, re
 		}
 		return path + "." + s.Sel.Name
 	}
-	if fn.Recv == nil || len(fn.Recv.List) != 1 || len(fn.Recv.List[0].Names) != 1 ||
-		len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 ||
-		qualified(fn.Type.Params.List[0].Type) != "sigs.k8s.io/controller-runtime.Manager" {
-		return out, diag(fs, fn.Type, "signature", "expected a named receiver and one controller-runtime Manager parameter")
+	if fn.Recv == nil || len(fn.Recv.List) != 1 || len(fn.Recv.List[0].Names) != 1 {
+		return out, diag(fs, fn.Type, "signature", "expected a named receiver")
 	}
 	receiverName := fn.Recv.List[0].Names[0].Name
-	managerName := fn.Type.Params.List[0].Names[0].Name
+	// The manager is the one parameter of its type. Cluster API providers pass
+	// a context before it and controller options after it; the options
+	// parameter may be handed to WithOptions, where its values are unknown.
+	managerName, optionsName := "", ""
+	for _, param := range fn.Type.Params.List {
+		switch qualified(param.Type) {
+		case "sigs.k8s.io/controller-runtime.Manager", "sigs.k8s.io/controller-runtime/pkg/manager.Manager":
+			if managerName != "" || len(param.Names) != 1 {
+				return out, diag(fs, param, "signature", "expected one named controller-runtime Manager parameter")
+			}
+			managerName = param.Names[0].Name
+		case "sigs.k8s.io/controller-runtime/pkg/controller.Options":
+			if len(param.Names) == 1 {
+				optionsName = param.Names[0].Name
+			}
+		case "context.Context":
+		default:
+			return out, diag(fs, param, "signature", "unsupported setup parameter")
+		}
+	}
+	if managerName == "" {
+		return out, diag(fs, fn.Type, "signature", "expected one controller-runtime Manager parameter")
+	}
 	isName := func(e ast.Expr, name string) bool {
 		id, ok := e.(*ast.Ident)
 		return ok && id.Name == name && name != "_"
@@ -482,6 +502,12 @@ func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, re
 			}
 			if out.Options != nil {
 				return diag(fs, sel.Sel, "WithOptions", "duplicate controller options")
+			}
+			if isName(call.Args[0], optionsName) {
+				// The caller chooses the options; the project declaration
+				// supplies the worker count. Record that they were passed.
+				out.Options = map[string]string{}
+				return nil
 			}
 			options, err := parseOptionsLiteral(fs, call.Args[0], qualified)
 			if err != nil {
