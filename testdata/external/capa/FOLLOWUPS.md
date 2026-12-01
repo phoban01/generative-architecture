@@ -9,7 +9,7 @@ updated by the commit that changes it.
 | # | Gap | Requirement | State |
 | --- | --- | --- | --- |
 | 1 | `SetupWithManager(ctx, mgr, options)` and `WithOptions(options)` | ARCH-4 | Closed: discovery and the watch extractor accept the Cluster API shape. |
-| 2 | Setup preamble: logger and typed object locals, `Build(r)` then `controller.Watch(source.Kind(...))`, Cluster API predicates, map functions from `cluster-api/util` and receiver methods with arguments | ARCH-4 | Open |
+| 2 | Setup preamble: logger and typed object locals, `Build(r)` then `controller.Watch(source.Kind(...))`, Cluster API predicates, map functions from `cluster-api/util` and receiver methods with arguments | ARCH-4 | Partly closed: logger and typed object locals, builder locals, `Build` then `Watch` and `source.Kind[client.Object]` read; the report fell from 108 to 92. Open: Cluster API predicates, map functions bound to locals or from `cluster-api/util`, a watch added inside an `if`, a receiver field set in the setup. |
 | 3 | CAPA's `pkg/logger` wrapper; `fmt.Errorf`, `errors.Errorf`, `Wrap`, `Wrapf` | ARCH-6 | Open |
 | 4 | `return r.reconcileNormal(...)` and `return r.reconcileDelete(...)`: receiver methods returning `(Result, error)` inline at the call | ARCH-6 | Open |
 | 5 | `switch` and type switches; `defer` of a closure calling `scope.Close()`; `obj.DeletionTimestamp.IsZero()` | ARCH-6 | Open |

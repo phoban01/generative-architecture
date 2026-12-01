@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"strconv"
+	"strings"
 )
 
 // Summary is a setup preamble statement the frontend recognised but does
@@ -19,26 +20,86 @@ type Summary struct {
 	Line      int    `yaml:"line"`
 }
 
-// A setup preamble may construct unstructured objects and set each exact GVK.
-// Two other statements are summarized, because they have no watch effect: a
-// receiver default (if r.F == nil { r.F = <literal> }) and a field index
-// registration (mgr.GetFieldIndexer().IndexField(ctx, &T{}, key, fn) with
-// its error returned). Other statements remain unsupported: arbitrary setup
-// control flow is not erased. Each unsupported statement gets its own
-// diagnostic, and the check goes on with the next statement, so the report
-// lists every preamble gap at once.
-func unstructuredObjects(fs *token.FileSet, stmts []ast.Stmt, qualified func(ast.Expr) string, bindings map[string]effect.Resource, receiver, manager string) (map[string]effect.Resource, []Summary, error) {
-	out := map[string]effect.Resource{}
+// preamble is what the statements before the builder chain declare.
+type preamble struct {
+	// objects are unstructured watch objects with their exact GVK; typed
+	// are typed object locals, x := &pkg.T{}, by the qualified type name.
+	objects map[string]effect.Resource
+	typed   map[string]string
+	// builders are builder locals, b := ctrl.NewControllerManagedBy(mgr)...,
+	// whose chain Build(r) completes later.
+	builders map[string]ast.Expr
+	// loggers are logger locals, log := logf.FromContext(ctx).
+	loggers   map[string]bool
+	summaries []Summary
+}
+
+// unstructuredType is the Go type of an unstructured object.
+const unstructuredType = "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured.Unstructured"
+
+// A setup preamble may construct unstructured objects and set each exact GVK,
+// declare typed object locals (x := &pkg.T{}) and builder locals, and take a
+// logger from the context. Two other statements are summarized, because they
+// have no watch effect: a receiver default (if r.F == nil { r.F = <literal> })
+// and a field index registration (mgr.GetFieldIndexer().IndexField(ctx,
+// &T{}, key, fn) with its error returned). Other statements remain
+// unsupported: arbitrary setup control flow is not erased. Each unsupported
+// statement gets its own diagnostic, and the check goes on with the next
+// statement, so the report lists every preamble gap at once.
+func readPreamble(fs *token.FileSet, stmts []ast.Stmt, qualified func(ast.Expr) string, resources, bindings map[string]effect.Resource, receiver, manager string) (preamble, error) {
+	pre := preamble{objects: map[string]effect.Resource{}, typed: map[string]string{}, builders: map[string]ast.Expr{}, loggers: map[string]bool{}}
 	var ds []*goflow.Diagnostic
-	var summaries []Summary
+	declared := func(name *ast.Ident) bool {
+		_, isObject := pre.objects[name.Name]
+		_, isTyped := pre.typed[name.Name]
+		_, isBuilder := pre.builders[name.Name]
+		if isObject || isTyped || isBuilder || pre.loggers[name.Name] {
+			ds = append(ds, goflow.NewDiagnostic(fs, name, "watch-object", "duplicate setup local "+name.Name))
+			return true
+		}
+		return false
+	}
+	at := func(s ast.Stmt, kind, construct, reason string) Summary {
+		pos := fs.Position(s.Pos())
+		return Summary{Kind: kind, Construct: construct, Reason: reason, File: pos.Filename, Line: pos.Line}
+	}
 	for i := 0; i < len(stmts); {
 		if !isObjectDeclaration(stmts[i]) {
 			if s, ok := setupSummary(fs, stmts[i], qualified, receiver, manager); ok {
-				summaries = append(summaries, s)
+				pre.summaries = append(pre.summaries, s)
 			} else {
-				ds = append(ds, goflow.NewDiagnostic(fs, stmts[i], "preamble", "unsupported setup preamble statement; only unstructured object declarations are supported"))
+				ds = append(ds, goflow.NewDiagnostic(fs, stmts[i], "preamble", "unsupported setup preamble statement; only object, builder and logger declarations are supported"))
 			}
 			i++
+			continue
+		}
+		assign := stmts[i].(*ast.AssignStmt)
+		name := assign.Lhs[0].(*ast.Ident)
+		if typ, ok := typedObject(assign.Rhs[0], qualified); ok && typ != unstructuredType {
+			i++
+			if declared(name) {
+				continue
+			}
+			if _, ok := resources[typ]; !ok {
+				ds = append(ds, goflow.NewDiagnostic(fs, assign.Rhs[0], "resource", "unknown watched resource "+typ))
+				continue
+			}
+			pre.typed[name.Name] = typ
+			continue
+		}
+		if isBuilderChain(assign.Rhs[0], qualified) {
+			i++
+			if !declared(name) {
+				pre.builders[name.Name] = assign.Rhs[0]
+			}
+			continue
+		}
+		if isLoggerCall(assign.Rhs[0], qualified) {
+			i++
+			if !declared(name) {
+				pre.loggers[name.Name] = true
+				pre.summaries = append(pre.summaries, at(stmts[i-1], "setup", name.Name+" logger", "logger local; no watch effect"))
+			}
 			continue
 		}
 		if i+1 == len(stmts) {
@@ -50,21 +111,69 @@ func unstructuredObjects(fs *token.FileSet, stmts []ast.Stmt, qualified func(ast
 		if err != nil {
 			d, ok := goflow.AsDiagnostic(err)
 			if !ok {
-				return nil, nil, err
+				return pre, err
 			}
 			ds = append(ds, d)
 			continue
 		}
-		if _, ok := out[name.Name]; ok {
-			ds = append(ds, goflow.NewDiagnostic(fs, name, "watch-object", "duplicate watch object "+name.Name))
-			continue
+		if !declared(name) {
+			pre.objects[name.Name] = r
 		}
-		out[name.Name] = r
 	}
 	if err := goflow.JoinDiagnostics(ds); err != nil {
-		return nil, nil, err
+		return pre, err
 	}
-	return out, summaries, nil
+	return pre, nil
+}
+
+// typedObject matches &pkg.T{} and returns the qualified type name.
+func typedObject(e ast.Expr, qualified func(ast.Expr) string) (string, bool) {
+	ptr, ok := e.(*ast.UnaryExpr)
+	if !ok || ptr.Op != token.AND {
+		return "", false
+	}
+	lit, ok := ptr.X.(*ast.CompositeLit)
+	if !ok || len(lit.Elts) != 0 {
+		return "", false
+	}
+	name := qualified(lit.Type)
+	return name, name != ""
+}
+
+// isBuilderChain reports whether e is a call chain rooted at
+// ctrl.NewControllerManagedBy.
+func isBuilderChain(e ast.Expr, qualified func(ast.Expr) string) bool {
+	for {
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		if qualified(call.Fun) == "sigs.k8s.io/controller-runtime.NewControllerManagedBy" {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		e = sel.X
+	}
+}
+
+// isLoggerCall matches a logger taken from the context: logf.FromContext(ctx),
+// ctrl.LoggerFrom(ctx) or a project wrapper's FromContext in a package named
+// logger.
+func isLoggerCall(e ast.Expr, qualified func(ast.Expr) string) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return false
+	}
+	switch name := qualified(call.Fun); {
+	case name == "sigs.k8s.io/controller-runtime.LoggerFrom", name == "sigs.k8s.io/controller-runtime/pkg/log.FromContext":
+		return true
+	case strings.HasSuffix(name, "/logger.FromContext"):
+		return true
+	}
+	return false
 }
 
 // setupSummary recognises the two summarized preamble statements.
@@ -166,8 +275,8 @@ func isLiteral(e ast.Expr) bool {
 	return false
 }
 
-// returnsErr reports whether the body of ifs is `return <errVar>` guarded
-// by `<errVar> != nil`.
+// returnsErr reports whether the body of ifs is `return <errVar>`, or a
+// return of one call that wraps <errVar>, guarded by `<errVar> != nil`.
 func returnsErr(ifs *ast.IfStmt, errVar ast.Expr) bool {
 	name, ok := errVar.(*ast.Ident)
 	if !ok {
@@ -187,8 +296,26 @@ func returnsErr(ifs *ast.IfStmt, errVar ast.Expr) bool {
 	if !ok || len(ret.Results) != 1 {
 		return false
 	}
-	id, ok := ret.Results[0].(*ast.Ident)
-	return ok && id.Name == name.Name
+	return returnsName(ret.Results[0], name.Name)
+}
+
+// returnsName reports whether e is the identifier name, or a call such as
+// errors.Wrap(err, "...") or fmt.Errorf("...: %w", err) that takes it as an
+// argument.
+func returnsName(e ast.Expr, name string) bool {
+	if id, ok := e.(*ast.Ident); ok {
+		return id.Name == name
+	}
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	for _, arg := range call.Args {
+		if id, ok := arg.(*ast.Ident); ok && id.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // isObjectDeclaration reports whether s has the shape x := v, the first

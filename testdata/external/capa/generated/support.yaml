@@ -114,21 +114,12 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 206
-    - kind: watch-object
-      construct: logger.FromContext(ctx)
-      reason: expected a pointer to an unstructured object
+    - kind: predicate
+      construct: predicates.ResourceHasFilterLabel(mgr.GetScheme(), log.GetLogger(), r.WatchFilterValue)
+      reason: unsupported predicate expression
       location:
         file: controllers/awscluster_controller.go
-        line: 406
-    - kind: preamble
-      construct: |-
-        if err != nil {
-        	return errors.Wrap(err, "error creating controller")
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awscluster_controller.go
-        line: 413
+        line: 410
     - kind: call
       construct: log := logger.FromContext(ctx)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
@@ -256,91 +247,21 @@ status:
       location:
         file: controllers/awsmachine_controller.go
         line: 234
-    - kind: watch-object
-      construct: logger.FromContext(ctx)
-      reason: expected a pointer to an unstructured object
-      location:
-        file: controllers/awsmachine_controller.go
-        line: 253
     - kind: preamble
-      construct: |-
-        controller, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(&infrav1.AWSMachine{}).Watches(&clusterv1.Machine{}, handler.EnqueueRequestsFromMapFunc(util.MachineToInfrastructureMapFunc(infrav1.GroupVersion.WithKind(kindAWSMachine)))).Watches(&infrav1.AWSCluster{}, handler.EnqueueRequestsFromMapFunc(AWSClusterToAWSMachines)).WithEventFilter(predicates.ResourceHasFilterLabel(mgr.GetScheme(), log.GetLogger(), r.WatchFilterValue)).WithEventFilter(predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
-        	oldAWSMachine, ok := e.ObjectOld.(*infrav1.AWSMachine)
-        	if !ok {
-        		return true
-        	}
-        	newAWSMachine, ok := e.ObjectNew.(*infrav1.AWSMachine)
-        	if !ok {
-        		return true
-        	}
-        	oldMachine := oldAWSMachine.DeepCopy()
-        	newMachine := newAWSMachine.DeepCopy()
-        	oldMachine.Status = infrav1.AWSMachineStatus{}
-        	newMachine.Status = infrav1.AWSMachineStatus{}
-        	oldMachine.ObjectMeta.ResourceVersion = ""
-        	newMachine.ObjectMeta.ResourceVersion = ""
-        	oldMachine.ObjectMeta.ManagedFields = nil
-        	newMachine.ObjectMeta.ManagedFields = nil
-        	return !cmp.Equal(oldMachine, newMachine)
-        }}).Build(r)
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmachine_controller.go
-        line: 256
-    - kind: preamble
-      construct: |-
-        if err != nil {
-        	return err
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmachine_controller.go
-        line: 302
-    - kind: preamble
-      construct: |-
-        if err := mgr.GetFieldIndexer().IndexField(ctx, &infrav1.AWSMachine{}, InstanceIDIndex, r.indexAWSMachineByInstanceID); err != nil {
-        	return errors.Wrap(err, "error setting index fields")
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmachine_controller.go
-        line: 307
-    - kind: preamble
-      construct: requeueAWSMachinesForUnpausedCluster := r.requeueAWSMachinesForUnpausedCluster(log)
+      construct: AWSClusterToAWSMachines := r.AWSClusterToAWSMachines(log)
       reason: unsupported setup preamble
       location:
         file: controllers/awsmachine_controller.go
-        line: 314
-    - kind: watch-object
-      construct: logger.FromContext(ctx)
-      reason: expected a pointer to an unstructured object
-      location:
-        file: controllers/awsmachinetemplate_controller.go
-        line: 74
+        line: 254
     - kind: preamble
       construct: |-
         if _, err := mgr.GetRESTMapper().RESTMapping(schema.GroupKind{Group: controlplanev1.GroupVersion.Group, Kind: kindKubeadmControlPlane}, controlplanev1.GroupVersion.Version); err == nil {
         	b = b.Watches(&controlplanev1.KubeadmControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.kubeadmControlPlaneToAWSMachineTemplate), builder.WithPredicates(resourceCreatedPredicate))
         }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      reason: unsupported setup preamble statement; only object, builder and logger declarations are supported
       location:
         file: controllers/awsmachinetemplate_controller.go
         line: 94
-    - kind: preamble
-      construct: _, err := b.Build(r)
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmachinetemplate_controller.go
-        line: 102
-    - kind: preamble
-      construct: |-
-        if err != nil {
-        	return errors.Wrap(err, "failed setting up with a controller manager")
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmachinetemplate_controller.go
-        line: 103
     - kind: call
       construct: log := logger.FromContext(ctx)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
@@ -545,45 +466,12 @@ status:
       location:
         file: controllers/awsmanagedcluster_controller.go
         line: 110
-    - kind: watch-object
-      construct: logger.FromContext(ctx)
-      reason: expected a pointer to an unstructured object
+    - kind: predicate
+      construct: predicates.ResourceHasFilterLabel(mgr.GetScheme(), ctrl.LoggerFrom(ctx), r.WatchFilterValue)
+      reason: unsupported predicate expression
       location:
         file: controllers/awsmanagedcluster_controller.go
-        line: 119
-    - kind: preamble
-      construct: controller, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(awsManagedCluster).WithEventFilter(predicates.ResourceHasFilterLabel(mgr.GetScheme(), ctrl.LoggerFrom(ctx), r.WatchFilterValue)).WithEventFilter(predicates.ResourceIsNotExternallyManaged(mgr.GetScheme(), log.GetLogger())).Build(r)
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 123
-    - kind: preamble
-      construct: |-
-        if err != nil {
-        	return fmt.Errorf("error creating controller: %w", err)
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 129
-    - kind: preamble
-      construct: |-
-        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(util.ClusterToInfrastructureMapFunc(ctx, infrav1.GroupVersion.WithKind("AWSManagedCluster"), mgr.GetClient(), &infrav1.AWSManagedCluster{})), predicates.ClusterPausedTransitions(mgr.GetScheme(), log.GetLogger()))); err != nil {
-        	return fmt.Errorf("failed adding a watch for ready clusters: %w", err)
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 134
-    - kind: preamble
-      construct: |-
-        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &ekscontrolplanev1.AWSManagedControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.managedControlPlaneToManagedCluster(ctx, log)))); err != nil {
-        	return fmt.Errorf("failed adding watch on AWSManagedControlPlane: %w", err)
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 143
+        line: 126
     - kind: call
       construct: log := logger.FromContext(ctx)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
@@ -716,45 +604,12 @@ status:
       location:
         file: controllers/rosacluster_controller.go
         line: 148
-    - kind: watch-object
-      construct: logger.FromContext(ctx)
-      reason: expected a pointer to an unstructured object
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 154
-    - kind: watch-object
-      construct: expinfrav1.ROSACluster{}
-      reason: unsupported watch object initializer
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 157
     - kind: preamble
-      construct: |-
-        if err != nil {
-        	return fmt.Errorf("error creating controller: %w", err)
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      construct: r.NewOCMClient = rosa.NewWrappedOCMClient
+      reason: unsupported setup preamble statement; only object, builder and logger declarations are supported
       location:
         file: controllers/rosacluster_controller.go
-        line: 164
-    - kind: preamble
-      construct: |-
-        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(util.ClusterToInfrastructureMapFunc(ctx, infrav1.GroupVersion.WithKind(kindROSACluster), mgr.GetClient(), &expinfrav1.ROSACluster{})), predicates.ClusterPausedTransitions(mgr.GetScheme(), log.GetLogger()))); err != nil {
-        	return fmt.Errorf("failed adding a watch for ready clusters: %w", err)
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 169
-    - kind: preamble
-      construct: |-
-        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &rosacontrolplanev1.ROSAControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.rosaControlPlaneToManagedCluster(log)))); err != nil {
-        	return fmt.Errorf("failed adding watch on ROSAControlPlane: %w", err)
-        }
-      reason: unsupported setup preamble statement; only unstructured object declarations are supported
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 178
+        line: 155
   unresolved:
     - kind: field
       construct: awsManagedCluster.status.ready

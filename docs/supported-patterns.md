@@ -68,11 +68,37 @@ It takes one controller-runtime `Manager` (`ctrl.Manager` or
 `SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options)`
 is accepted too; `WithOptions(options)` with that parameter records no option
 values, so the project declaration supplies the worker count. Its body is read
-by `watchgen`, which accepts a builder chain and the unstructured-object
-preamble documented there. A method named `SetupWithManager` with another
-signature, or one promoted from an embedded base type, is a located `setup`
-diagnostic and the controller is recorded without watches: a shared base would
-hide the project's wiring.
+by `watchgen`, which accepts a builder chain and the preamble documented
+there. A method named `SetupWithManager` with another signature, or one
+promoted from an embedded base type, is a located `setup` diagnostic and the
+controller is recorded without watches: a shared base would hide the
+project's wiring.
+
+The chain may also end in `Build(r)`, assigned to a controller and an error,
+with watches added on the controller afterwards:
+
+```go
+log := logf.FromContext(ctx)
+cluster := &v1.Cluster{}
+c, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(cluster).Build(r)
+if err != nil {
+	return errors.Wrap(err, "error creating controller")
+}
+return c.Watch(source.Kind[client.Object](mgr.GetCache(), &v1.Machine{}, handler.EnqueueRequestForObject{}))
+```
+
+After `Build`, the error must be checked and returned. Each later statement
+is `if err = c.Watch(source.Kind(...)); err != nil { return ... }` or a field
+index registration, and the setup returns `nil` or the last `c.Watch(...)`.
+The source has the `WatchesRawSource` shape; `source.Kind[client.Object]`
+is read as `source.Kind`. A builder local, `b := ctrl.NewControllerManagedBy(mgr)...`
+with `_, err := b.Build(r)` later, is read as one chain. Before the chain,
+the preamble may declare a typed object local (`cluster := &v1.Cluster{}`,
+used in `For` or `Watches`), a logger local (`logf.FromContext`,
+`ctrl.LoggerFrom` or a project `logger.FromContext`, summarized), and the
+unstructured objects, receiver defaults and index registrations documented
+under watchgen. Anything else in the preamble or after `Build`, such as a
+watch added inside an `if`, is a located diagnostic.
 
 ### Map functions
 

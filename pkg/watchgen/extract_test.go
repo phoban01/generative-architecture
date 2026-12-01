@@ -418,7 +418,7 @@ func TestPreambleReportsEveryUnsupportedStatement(t *testing.T) {
 	if !ok || len(ds) != 1 {
 		t.Fatalf("want one diagnostic, got %v", err)
 	}
-	if ds[0].Construct != "preamble" || ds[0].Line != 32 || !strings.Contains(ds[0].Reason, "only unstructured object declarations are supported") {
+	if ds[0].Construct != "preamble" || ds[0].Line != 32 || !strings.Contains(ds[0].Reason, "only object, builder and logger declarations are supported") {
 		t.Fatalf("diagnostic %+v, want the index with a nil object at line 32", ds[0])
 	}
 }
@@ -471,5 +471,85 @@ func TestClusterAPISetupSignature(t *testing.T) {
 		if _, err := watchgen.Extract([]byte(bad), "DatabaseReconciler", "SetupWithManager", resources); err == nil {
 			t.Fatalf("unsupported setup accepted:\n%s", bad)
 		}
+	}
+}
+
+// builtSetup is a setup in the Cluster API shape: a logger and a typed
+// object local before the chain, Build(r), an index registration that wraps
+// its error, and watches added on the built controller.
+const builtSetup = `package demo
+
+import (
+	context "context"
+	errors "errors"
+
+	apiv1 "github.com/phoban01/generative-architecture/examples/database/api/v1alpha1"
+	ctrl "sigs.k8s.io/controller-runtime"
+	client "sigs.k8s.io/controller-runtime/pkg/client"
+	controller "sigs.k8s.io/controller-runtime/pkg/controller"
+	handler "sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	predicate "sigs.k8s.io/controller-runtime/pkg/predicate"
+	source "sigs.k8s.io/controller-runtime/pkg/source"
+)
+
+type BuiltReconciler struct{ client.Client }
+
+func (r *BuiltReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options) error {
+	log := logf.FromContext(ctx)
+	database := &apiv1.Database{}
+	c, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(database).Build(r)
+	if err != nil {
+		return errors.Join(err)
+	}
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &apiv1.DatabaseInstance{}, "spec.databaseName", indexByName); err != nil {
+		return errors.Join(err)
+	}
+	if err = c.Watch(source.Kind[client.Object](mgr.GetCache(), &apiv1.DatabaseInstance{}, handler.EnqueueRequestForObject{}, predicate.GenerationChangedPredicate{})); err != nil {
+		return err
+	}
+	return c.Watch(source.Kind[client.Object](mgr.GetCache(), &apiv1.DatabaseInstance{}, handler.EnqueueRequestForObject{}))
+}
+`
+
+func TestBuildThenWatch(t *testing.T) {
+	_, resources := fixture(t)
+	result, err := watchgen.Extract([]byte(builtSetup), "BuiltReconciler", "SetupWithManager", resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rules) != 3 || result.Rules[0].Resource.Kind != "Database" || result.Rules[0].Mapping != "self" || result.Rules[0].GoType != "github.com/phoban01/generative-architecture/examples/database/api/v1alpha1.Database" || result.Rules[0].Unstructured {
+		t.Fatalf("rules %+v", result.Rules)
+	}
+	if result.Rules[1].Resource.Kind != "DatabaseInstance" || strings.Join(result.Rules[1].Predicates, ",") != "generationChanged" || len(result.Rules[2].Predicates) != 0 {
+		t.Fatalf("watch rules %+v", result.Rules[1:])
+	}
+	if result.Options == nil || len(result.Options) != 0 {
+		t.Fatalf("options %v", result.Options)
+	}
+	if len(result.Setup) != 2 || result.Setup[0].Construct != "log logger" || result.Setup[1].Kind != "index" {
+		t.Fatalf("summaries %+v", result.Setup)
+	}
+	for name, bad := range map[string]string{
+		"error unchecked":      strings.Replace(builtSetup, "if err != nil {\n\t\treturn errors.Join(err)\n\t}\n\tif err := mgr", "if err := mgr", 1),
+		"other statement":      strings.Replace(builtSetup, "\treturn c.Watch(", "\tr.Client = nil\n\treturn c.Watch(", 1),
+		"watch not a source":   strings.Replace(builtSetup, "return c.Watch(source.Kind[client.Object](mgr.GetCache(), &apiv1.DatabaseInstance{}, handler.EnqueueRequestForObject{}))", "return c.Watch(other)", 1),
+		"other return":         strings.Replace(builtSetup, "return c.Watch(source.Kind[client.Object](mgr.GetCache(), &apiv1.DatabaseInstance{}, handler.EnqueueRequestForObject{}))", "return r.finish()", 1),
+		"unused object":        strings.Replace(builtSetup, "For(database)", "For(&apiv1.Database{})", 1),
+		"unknown typed object": strings.Replace(builtSetup, "database := &apiv1.Database{}", "database := &apiv1.Other{}", 1),
+	} {
+		if _, err := watchgen.Extract([]byte(bad), "BuiltReconciler", "SetupWithManager", resources); err == nil {
+			t.Errorf("%s: accepted:\n%s", name, bad)
+		}
+	}
+	// A builder local completed later, with nothing to watch on.
+	local := strings.Replace(builtSetup, "c, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(database).Build(r)", "b := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(database)\n\t_, err := b.Build(r)", 1)
+	local = local[:strings.Index(local, "\tif err := mgr")] + "\treturn nil\n}\n"
+	result, err = watchgen.Extract([]byte(local), "BuiltReconciler", "SetupWithManager", resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rules) != 1 || result.Rules[0].Resource.Kind != "Database" {
+		t.Fatalf("builder local rules %+v", result.Rules)
 	}
 }
