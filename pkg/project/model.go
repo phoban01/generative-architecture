@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"golang.org/x/mod/module"
 )
 
 // identifier is the form of controller, effect and local names: they become
@@ -51,6 +53,10 @@ type Controller struct {
 	// path>.<Func>, that have no model effect, such as a clock the
 	// controller reads. A pure call may appear inside a log statement.
 	Pure []string `yaml:"pure,omitempty"`
+	// Logging lists the import paths of packages whose calls only log, such
+	// as a project's logger wrapper. Every call into them is dropped as a
+	// logging call, and a local of a type they declare is a logger local.
+	Logging []string `yaml:"logging,omitempty"`
 	// Outside lists the statements the model does not read, by their text
 	// as gofmt prints it, with the model expressions their result locals
 	// lower to (ADR-0013).
@@ -172,6 +178,11 @@ func (s Spec) validateModel() error {
 		for _, symbol := range c.Pure {
 			if _, _, _, err := PureSymbol(symbol); err != nil {
 				return fmt.Errorf("%s: %w", at, err)
+			}
+		}
+		for _, pkg := range c.Logging {
+			if err := module.CheckImportPath(pkg); err != nil {
+				return fmt.Errorf("%s: logging package: %w", at, err)
 			}
 		}
 	}

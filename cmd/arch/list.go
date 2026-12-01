@@ -354,3 +354,16 @@ func (x *extraction) lookupEffects(c goflow.Callee) ([]clientEffect, bool) {
 	}
 	return nil, false
 }
+
+// declaredLogging returns the logging packages a controller declares, as
+// the frontend reads them.
+func declaredLogging(decl project.Controller) map[string]bool {
+	if len(decl.Logging) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, pkg := range decl.Logging {
+		out[pkg] = true
+	}
+	return out
+}

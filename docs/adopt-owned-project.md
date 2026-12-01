@@ -305,6 +305,11 @@ spec:
 - `pure` lists callees with no model effect, such as a clock the
   controller reads through an embedded interface. A pure call may sit
   inside a log statement.
+- `logging` lists import paths of packages whose calls only log, such as a
+  project's logger wrapper around `logr`. Every call into them is dropped
+  as a logging call, and a local of a type they declare is a logger local.
+  `logr`, controller-runtime's `log` package and `klog` need no
+  declaration.
 - `outside` lists statements the model does not read, by their text as
   `gofmt` prints it, such as a call that parses a schedule or builds the
   object to create. The statement adds no node. `results` binds each

@@ -237,7 +237,7 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 	if err != nil {
 		return nil, goflow.Options{}, err
 	}
-	opts.Bindings, opts.Pure, opts.Outside = bindings, pure, outside
+	opts.Bindings, opts.Pure, opts.Outside, opts.Logging = bindings, pure, outside, declaredLogging(decl)
 	// An object local an outside statement binds to an identity is an
 	// element: calls on it fan out over the objects the identity selects.
 	for _, o := range decl.Outside {

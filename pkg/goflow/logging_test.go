@@ -50,3 +50,21 @@ func TestDeclaredPureCallInsideLog(t *testing.T) {
 		t.Fatalf("nodes %+v, want only the return", p.Nodes)
 	}
 }
+
+// A declared logging package is dropped like logr: its constructor binds a
+// logger local, its methods log, and klog helpers may format log values.
+// Without the declaration the wrapper is an unsummarized call.
+func TestDeclaredLoggingPackage(t *testing.T) {
+	opts := Options{Returns: []Return{{Zero: true}, {Error: true}}, Scope: map[string]expr.Symbol{"ready": {Type: "bool", Quint: "ready"}}}
+	if _, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "WrappedLog"), opts); err == nil {
+		t.Fatal("an undeclared logger wrapper was dropped")
+	}
+	opts.Logging = map[string]bool{"github.com/phoban01/generative-architecture/pkg/goflow/testdata/wrappedlog": true}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "WrappedLog"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(p); got != "branch,return,return" {
+		t.Fatalf("nodes %s, want only the branch and its two returns", got)
+	}
+}

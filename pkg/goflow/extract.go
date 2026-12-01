@@ -116,7 +116,11 @@ type Options struct {
 	// Pure names callees with no model effect beyond the built-in pure
 	// helpers, such as a clock the controller reads (ADR-0012).
 	Pure map[Callee]bool
-	Call func(Callee, *ast.CallExpr, Convert) (Node, bool, error)
+	// Logging names packages whose calls only log, such as a project's
+	// logger wrapper: every callee in them is a logging call, and a local
+	// of a type they declare is a logger local (ADR-0014).
+	Logging map[string]bool
+	Call    func(Callee, *ast.CallExpr, Convert) (Node, bool, error)
 	// ElementCall summarizes a call whose object is the loop element root
 	// for one of its identities, id (see FanOut).
 	ElementCall func(c Callee, call *ast.CallExpr, root, id string, convert Convert) (Node, bool, error)
@@ -481,6 +485,8 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 				v = "false"
 			} else if f, ok, ferr := e.errorFilter(result); ok && r.Error {
 				v, err = f, ferr
+			} else if c, ok, cerr := e.errorConstructor(result); ok && r.Error {
+				v, err = c, cerr
 			} else {
 				if r.Error && !e.opts.Errors[Code(result)] {
 					return 0, e.diagnose(result, "error", "unsummarized returned error")

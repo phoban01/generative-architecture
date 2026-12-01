@@ -79,12 +79,6 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 180
-    - kind: call
-      construct: 'errors.Errorf("failed to create scope: %+v", err)'
-      reason: unsummarized call to github.com/pkg/errors.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/awscluster_controller.go
-        line: 190
     - kind: defer
       construct: |-
         defer func() {
@@ -174,12 +168,6 @@ status:
       location:
         file: controllers/awsmachine_controller.go
         line: 198
-    - kind: call
-      construct: 'errors.Errorf("error getting infra provider cluster or control plane object: %v", err)'
-      reason: unsummarized call to github.com/pkg/errors.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/awsmachine_controller.go
-        line: 200
     - kind: identifier
       construct: infraCluster
       reason: unbound local variable infraCluster
@@ -389,12 +377,6 @@ status:
         file: controllers/awsmachinetemplate_controller.go
         line: 200
     - kind: call
-      construct: errors.Wrap(err, "failed to update AWSMachineTemplate status")
-      reason: unsummarized call to github.com/pkg/errors.Wrap; declare it as a client operation or an external effect
-      location:
-        file: controllers/awsmachinetemplate_controller.go
-        line: 203
-    - kind: call
       construct: log.Info("Successfully populated capacity and nodeInfo", "instanceType", instanceType, "region", region, "capacity", capacity, "nodeInfo", nodeInfo)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
       location:
@@ -418,12 +400,6 @@ status:
       location:
         file: controllers/awsmanagedcluster_controller.go
         line: 84
-    - kind: call
-      construct: 'fmt.Errorf("failed to get control plane ref: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 90
     - kind: identifier
       construct: isPaused
       reason: unbound local variable isPaused
@@ -436,12 +412,6 @@ status:
       location:
         file: controllers/awsmanagedcluster_controller.go
         line: 99
-    - kind: call
-      construct: 'fmt.Errorf("failed to init patch helper: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 101
     - kind: field
       construct: awsManagedCluster.Spec.ControlPlaneEndpoint
       reason: unmapped field awsManagedCluster.spec.controlPlaneEndpoint
@@ -460,12 +430,6 @@ status:
       location:
         file: controllers/awsmanagedcluster_controller.go
         line: 109
-    - kind: call
-      construct: 'fmt.Errorf("failed to patch AWSManagedCluster: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 110
     - kind: predicate
       construct: predicates.ResourceHasFilterLabel(mgr.GetScheme(), ctrl.LoggerFrom(ctx), r.WatchFilterValue)
       reason: unsupported predicate expression
@@ -533,12 +497,6 @@ status:
         file: controllers/rosacluster_controller.go
         line: 108
     - kind: call
-      construct: 'fmt.Errorf("failed to get control plane ref: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 114
-    - kind: call
       construct: log = log.WithValues("controlPlane", controlPlaneRef.Name)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect
       location:
@@ -550,12 +508,6 @@ status:
       location:
         file: controllers/rosacluster_controller.go
         line: 119
-    - kind: call
-      construct: 'fmt.Errorf("failed to init patch helper: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 121
     - kind: field
       construct: rosaCluster.Spec.ControlPlaneEndpoint
       reason: unmapped field rosaCluster.spec.controlPlaneEndpoint
@@ -569,35 +521,17 @@ status:
         file: controllers/rosacluster_controller.go
         line: 128
     - kind: call
-      construct: 'fmt.Errorf("failed to patch ROSACluster: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 129
-    - kind: call
       construct: 'rosaScope, err := scope.NewROSAControlPlaneScope(scope.ROSAControlPlaneScopeParams{Client: r.Client, Cluster: cluster, ControlPlane: controlPlane, ControllerName: "", Logger: log})'
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.NewROSAControlPlaneScope; declare it as a client operation or an external effect
       location:
         file: controllers/rosacluster_controller.go
         line: 132
     - kind: call
-      construct: 'fmt.Errorf("failed to create rosa controlplane scope: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 140
-    - kind: call
       construct: err = r.syncROSAClusterNodePools(ctx, controlPlane, rosaScope)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.ROSAClusterReconciler.syncROSAClusterNodePools; declare it as a client operation or an external effect
       location:
         file: controllers/rosacluster_controller.go
         line: 143
-    - kind: call
-      construct: 'fmt.Errorf("failed to sync ROSA cluster nodePools: %w", err)'
-      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 145
     - kind: call
       construct: log.Info("Successfully reconciled ROSACluster")
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect

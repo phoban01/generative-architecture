@@ -106,7 +106,7 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 		if err != nil {
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
-		opts.Bindings, opts.Pure, opts.Outside = bindings, pure, outside
+		opts.Bindings, opts.Pure, opts.Outside, opts.Logging = bindings, pure, outside, declaredLogging(*decl)
 	}
 	program, err := goflow.ExtractTyped(l, opts)
 	if err != nil {

@@ -2,6 +2,7 @@ package goflow
 
 import (
 	"go/ast"
+	"strings"
 
 	"github.com/phoban01/generative-architecture/pkg/expr"
 )
@@ -83,4 +84,75 @@ func (e *extractor) outcomeSymbol(errName, outcome string) string {
 		e.opts.Scope[name] = expr.Symbol{Type: "bool", Quint: name}
 	}
 	return name
+}
+
+// errorConstructors are the functions that build an error value. A
+// constructor that always returns a non-nil error lowers to true; one that
+// wraps its first argument returns nil when that argument is nil, so it
+// lowers to the wrapped error's value. errors.Join is nil when every
+// argument is nil, so it lowers to the disjunction of its arguments.
+var errorConstructors = map[Callee]string{
+	{Package: "fmt", Method: "Errorf"}:                         "new",
+	{Package: "errors", Method: "New"}:                         "new",
+	{Package: "errors", Method: "Join"}:                        "join",
+	{Package: "github.com/pkg/errors", Method: "New"}:          "new",
+	{Package: "github.com/pkg/errors", Method: "Errorf"}:       "new",
+	{Package: "github.com/pkg/errors", Method: "Wrap"}:         "wrap",
+	{Package: "github.com/pkg/errors", Method: "Wrapf"}:        "wrap",
+	{Package: "github.com/pkg/errors", Method: "WithStack"}:    "wrap",
+	{Package: "github.com/pkg/errors", Method: "WithMessage"}:  "wrap",
+	{Package: "github.com/pkg/errors", Method: "WithMessagef"}: "wrap",
+}
+
+// errorConstructorCallee reports whether c builds an error value.
+func errorConstructorCallee(c Callee) bool {
+	_, ok := errorConstructors[c]
+	return ok && c.Receiver == ""
+}
+
+// errorConstructor lowers an error constructor call in an error position
+// to the boolean that says whether an error is present: true for a new
+// error, the wrapped error's value for a wrapper, and the disjunction of
+// the joined errors. A wrapped or joined argument must be nil or a
+// summarized error. It reports false for any other expression.
+func (e *extractor) errorConstructor(x ast.Expr) (expr.Expression, bool, error) {
+	call, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok {
+		return "", false, nil
+	}
+	c, ok := e.callee(call)
+	if !ok || !errorConstructorCallee(c) {
+		return "", false, nil
+	}
+	var wrapped []ast.Expr
+	switch errorConstructors[c] {
+	case "new":
+		return "true", true, nil
+	case "wrap":
+		if len(call.Args) == 0 {
+			return "", true, e.diagnose(call, "error", "error wrapper without an error")
+		}
+		wrapped = call.Args[:1]
+	case "join":
+		if call.Ellipsis.IsValid() {
+			return "", true, e.diagnose(call, "error", "errors.Join over a slice is not modelled")
+		}
+		wrapped = call.Args
+	}
+	var parts []string
+	for _, arg := range wrapped {
+		arg = ast.Unparen(arg)
+		if Code(arg) == "nil" {
+			continue
+		}
+		id, ok := arg.(*ast.Ident)
+		if !ok || !e.opts.Errors[id.Name] {
+			return "", true, e.diagnose(arg, "error", "wrapped error is not a summarized error")
+		}
+		parts = append(parts, id.Name)
+	}
+	if len(parts) == 0 {
+		return "false", true, nil
+	}
+	return expr.Expression(strings.Join(parts, " || ")), true, nil
 }

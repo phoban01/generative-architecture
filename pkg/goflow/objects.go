@@ -471,9 +471,9 @@ func (e *extractor) returnCall(x *ast.ReturnStmt, next int) (int, bool, error) {
 		if !ok {
 			continue
 		}
-		if errorFilterCallee(c) {
-			// client.IgnoreNotFound(err) is an error value, not a call
-			// to summarize; the return lowering filters it.
+		if errorFilterCallee(c) || errorConstructorCallee(c) {
+			// client.IgnoreNotFound(err) and fmt.Errorf(...) are error
+			// values, not calls to summarize; the return lowering reads them.
 			continue
 		}
 		n, ok, err := e.summarizeCall(c, call)

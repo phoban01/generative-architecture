@@ -159,6 +159,8 @@ branches, assignments, `switch` and early returns, the frontend reads:
 | `obj.Status.LastScheduleTime = nil` on a selected field of pointer type | a write of the zero value of the field's model type |
 | `obj.Status.Active = nil` and `obj.Status.Active = append(obj.Status.Active, *ref)` on a field the abstraction selects as `list(string)` | the empty list, and the list with the identity added; the field's variable is a list the status update writes |
 | A call the controller declaration lists under `pure`, such as `r.Now()` through an embedded `Clock` | no model effect; it may sit inside a log statement and as a statement adds no node |
+| A package the controller declaration lists under `logging`, such as a project logger wrapper; `klog` helpers such as `klog.KObj` inside a log value | logging call; the statement adds no node and a local of its types is a logger local |
+| An error constructor in an error position: `fmt.Errorf`, `errors.New`, `errors.Join`, and `New`, `Errorf`, `Wrap`, `Wrapf`, `WithStack`, `WithMessage` of `github.com/pkg/errors` | an error value: a new error is present (`fmt.Errorf` is never nil), a wrapper carries the summarized error it wraps, a join is the disjunction of its summarized errors |
 | `resource.MustParse("10")` and `resource.NewQuantity` with constant arguments | an opaque quantity value |
 | `"db" + "-credentials"` with constant operands | a string constant |
 | A slice or struct literal assigned to a field that no abstraction selects, such as a Job's containers | a write without a model value |

@@ -1,7 +1,11 @@
 package goflow
 
 import (
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/phoban01/generative-architecture/pkg/expr"
 )
 
 func TestErrorIdiomsLowerToOutcomeSymbols(t *testing.T) {
@@ -39,5 +43,34 @@ func TestErrorIdiomsLowerToOutcomeSymbols(t *testing.T) {
 	d, ok := AsDiagnostic(err)
 	if !ok || d.Construct != "error" || d.Source != "ctx.Err()" {
 		t.Fatalf("predicate on an unsummarized error accepted: %v", err)
+	}
+}
+
+// An error constructor in an error position is an error value: a new error
+// is present (fmt.Errorf never returns nil, even with %w), a wrapper carries
+// the error it wraps, and a join of nil with a summarized error is that
+// error. A joined value no summary produced is
+// a diagnostic.
+func TestErrorConstructorsAreErrorValues(t *testing.T) {
+	opts := helperOptions()
+	opts.Scope["ready"] = expr.Symbol{Type: "bool", Quint: "ready"}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Fail"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var returned []string
+	for _, n := range p.Nodes {
+		if n.Kind == "return" {
+			returned = append(returned, string(n.ReturnError))
+		}
+	}
+	slices.Sort(returned)
+	if got := strings.Join(returned, ","); got != "err,true,true" {
+		t.Fatalf("returned errors %s, want err,true,true", got)
+	}
+	_, err = ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "JoinOpaque"), helperOptions())
+	d, ok := AsDiagnostic(err)
+	if !ok || d.Construct != "error" || !strings.Contains(d.Reason, "not a summarized error") {
+		t.Fatalf("got %v, want a diagnostic on the joined value", err)
 	}
 }
