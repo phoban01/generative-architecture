@@ -277,8 +277,10 @@ func (a Abstraction) Validate() error {
 }
 
 // mapFields are the object paths whose next element is a map key rather
-// than a field name.
-var mapFields = [][]string{{"metadata", "annotations"}, {"metadata", "labels"}}
+// than a field name. Under metadata.finalizers the key is a finalizer and
+// the field is its membership: a bool that says whether the object carries
+// it (ADR-0014).
+var mapFields = [][]string{{"metadata", "annotations"}, {"metadata", "labels"}, {"metadata", "finalizers"}}
 
 // validField checks a field's path, name and predicate and returns its key.
 func validField(f Field) (string, error) {

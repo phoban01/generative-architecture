@@ -231,3 +231,16 @@ func TestListField(t *testing.T) {
 		t.Fatalf("value domain on a list field accepted: %v", err)
 	}
 }
+
+// A finalizer is selected as a keyed bool field under metadata.finalizers:
+// its membership on the object (ADR-0014).
+func TestFinalizerIsAKeyedField(t *testing.T) {
+	f := Field{Path: []string{"metadata", "finalizers", "infrastructure.cluster.x-k8s.io/cluster"}, Name: "clusterFinalizer", Type: TypeBool}
+	key, err := validField(f)
+	if err != nil || key != "clusterFinalizer" {
+		t.Fatalf("key %q, err %v", key, err)
+	}
+	if _, err := validField(Field{Path: f.Path, Type: TypeBool}); err == nil {
+		t.Fatal("a keyed finalizer field needs a name")
+	}
+}

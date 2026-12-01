@@ -201,6 +201,11 @@ For each resource, declare:
   type, and the model reads nil as the zero value. Path elements are
   identifiers. Only the key after `metadata.annotations` or
   `metadata.labels` may be any string, and such a field needs a `name`.
+  A finalizer selects the same way: `[metadata, finalizers, <finalizer>]`
+  with type `bool` and a `name` is the membership of that finalizer, which
+  the `controllerutil` finalizer calls read and write. A `[]error` local
+  that collects errors is declared as a `bool` local: whether any error
+  was appended.
 - `valueDomains`: the values each field may take, as model literals.
 - `identity`: usually `[metadata, name]`.
 - `references`: a field that names an object of another declared resource.

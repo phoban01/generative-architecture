@@ -90,15 +90,15 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 194
-    - kind: expression
-      construct: awsCluster.DeletionTimestamp.IsZero()
-      reason: unsupported Go expression
+    - kind: field
+      construct: awsCluster.DeletionTimestamp
+      reason: unmapped field awsCluster.metadata.deletionTimestamp
       location:
         file: controllers/awscluster_controller.go
         line: 201
-    - kind: expression
-      construct: controllerutil.ContainsFinalizer(clusterScope.AWSCluster, infrav1.ClusterFinalizer)
-      reason: unsupported Go expression
+    - kind: finalizer
+      construct: clusterScope.AWSCluster
+      reason: the object must be a local
       location:
         file: controllers/awscluster_controller.go
         line: 210
@@ -294,15 +294,15 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 280
-    - kind: call
-      construct: kerrors.NewAggregate(allErrs)
-      reason: unsummarized call to k8s.io/apimachinery/pkg/util/errors.NewAggregate; declare it as a client operation or an external effect
+    - kind: error
+      construct: allErrs
+      reason: wrapped error is not a summarized error
       location:
         file: controllers/awscluster_controller.go
         line: 281
-    - kind: call
-      construct: controllerutil.RemoveFinalizer(clusterScope.AWSCluster, infrav1.ClusterFinalizer)
-      reason: unsummarized call to sigs.k8s.io/controller-runtime/pkg/controller/controllerutil.RemoveFinalizer; declare it as a client operation or an external effect
+    - kind: finalizer
+      construct: clusterScope.AWSCluster
+      reason: the object must be a local
       location:
         file: controllers/awscluster_controller.go
         line: 285
@@ -318,9 +318,9 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 335
-    - kind: expression
+    - kind: field
       construct: controllerutil.AddFinalizer(awsCluster, infrav1.ClusterFinalizer)
-      reason: unsupported Go expression
+      reason: unmapped field awsCluster.metadata.finalizers.awscluster.infrastructure.cluster.x-k8s.io
       location:
         file: controllers/awscluster_controller.go
         line: 338
@@ -802,9 +802,9 @@ status:
       location:
         file: controllers/rosacluster_controller.go
         line: 73
-    - kind: expression
-      construct: rosaCluster.DeletionTimestamp.IsZero()
-      reason: unsupported Go expression
+    - kind: field
+      construct: rosaCluster.DeletionTimestamp
+      reason: unmapped field rosaCluster.metadata.deletionTimestamp
       location:
         file: controllers/rosacluster_controller.go
         line: 85

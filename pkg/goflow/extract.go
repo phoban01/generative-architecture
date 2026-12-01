@@ -262,6 +262,9 @@ func (e *extractor) translate(n ast.Expr) (expr.Expression, error) {
 			if v, ok, err := e.idiom(x); ok || err != nil {
 				return v, err
 			}
+			if v, ok, err := e.metaIdiom(x); ok || err != nil {
+				return v, err
+			}
 		}
 	case *ast.StarExpr:
 		if e.info != nil {
@@ -279,6 +282,12 @@ func (e *extractor) translate(n ast.Expr) (expr.Expression, error) {
 			return expr.Expression(x.Op.String()) + "(" + v + ")", err
 		}
 	case *ast.BinaryExpr:
+		if e.info != nil {
+			// len(errs) > 0 on an error accumulator is the accumulator.
+			if v, ok, err := e.errorListTest(x); ok || err != nil {
+				return v, err
+			}
+		}
 		if Code(x.Y) == "nil" && (x.Op == token.EQL || x.Op == token.NEQ) {
 			// err != nil tests a summarized error; an error filter such
 			// as client.IgnoreNotFound(err) is tested the same way.
@@ -434,6 +443,12 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 		if id, ok, err := e.typedStatement(s, next); ok || err != nil {
 			return id, err
 		}
+		if id, ok, err := e.finalizerStatement(s, next); ok || err != nil {
+			return id, err
+		}
+		if id, ok, err := e.errorListStatement(s, next); ok || err != nil {
+			return id, err
+		}
 		if x, ok := s.(*ast.AssignStmt); ok {
 			if id, ok, err := e.localAssign(x, next); ok || err != nil {
 				return id, err
@@ -445,6 +460,13 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 		yes, err := e.block(x.Body.List, next)
 		if err != nil {
 			return 0, err
+		}
+		if e.info != nil {
+			// if controllerutil.AddFinalizer(obj, f) { ... } branches on the
+			// finalizer's absence and sets it on the way in.
+			if id, ok, err := e.finalizerBranch(x, yes, next); ok || err != nil {
+				return id, err
+			}
 		}
 		no := next
 		if x.Else != nil {

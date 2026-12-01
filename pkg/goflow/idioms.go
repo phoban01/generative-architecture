@@ -102,6 +102,7 @@ var errorConstructors = map[Callee]string{
 	{Package: "github.com/pkg/errors", Method: "WithStack"}:    "wrap",
 	{Package: "github.com/pkg/errors", Method: "WithMessage"}:  "wrap",
 	{Package: "github.com/pkg/errors", Method: "WithMessagef"}: "wrap",
+	{Package: aggregatePackage, Method: "NewAggregate"}:        "aggregate",
 }
 
 // errorConstructorCallee reports whether c builds an error value.
@@ -133,6 +134,11 @@ func (e *extractor) errorConstructor(x ast.Expr) (expr.Expression, bool, error) 
 			return "", true, e.diagnose(call, "error", "error wrapper without an error")
 		}
 		wrapped = call.Args[:1]
+	case "aggregate":
+		if len(call.Args) != 1 {
+			return "", true, e.diagnose(call, "error", "NewAggregate takes one error list")
+		}
+		wrapped = call.Args
 	case "join":
 		if call.Ellipsis.IsValid() {
 			return "", true, e.diagnose(call, "error", "errors.Join over a slice is not modelled")
@@ -143,6 +149,10 @@ func (e *extractor) errorConstructor(x ast.Expr) (expr.Expression, bool, error) 
 	for _, arg := range wrapped {
 		arg = ast.Unparen(arg)
 		if Code(arg) == "nil" {
+			continue
+		}
+		if name, isList := e.errorList(arg); isList {
+			parts = append(parts, name)
 			continue
 		}
 		id, ok := arg.(*ast.Ident)

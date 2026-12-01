@@ -1,0 +1,95 @@
+package goflow
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/phoban01/generative-architecture/pkg/expr"
+)
+
+// The deletion timestamp reads as the selected string field compared with
+// its zero value, and a finalizer as the selected membership field:
+// Contains reads it, Remove clears it as a statement, and Add in an if
+// condition branches on its absence and sets it on the way in.
+func TestDeletionTimestampAndFinalizers(t *testing.T) {
+	fields := map[string]expr.Symbol{
+		"cm.metadata.deletionTimestamp":                 {Type: "string", Quint: "cm_deleting"},
+		"cm.metadata.finalizers.demo.example/finalizer": {Type: "bool", Quint: "cm_finalizer"},
+	}
+	opts := ownerOptions(fields)
+	opts.Call = helperOptions().Call
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Finalize"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var branches, assigns []string
+	for _, n := range p.Nodes {
+		switch n.Kind {
+		case "branch":
+			branches = append(branches, string(n.Expression))
+		case "assign":
+			for k, v := range n.Updates {
+				assigns = append(assigns, k+"="+string(v))
+			}
+		}
+	}
+	for _, want := range []string{`!((cm_deleting == ""))`, "!(cm_finalizer)"} {
+		if !contains(branches, want) {
+			t.Errorf("branch %q missing in %v", want, branches)
+		}
+	}
+	for _, want := range []string{"cm_finalizer=false", "cm_finalizer=true"} {
+		if !contains(assigns, want) {
+			t.Errorf("assign %q missing in %v", want, assigns)
+		}
+	}
+	if got := kinds(p); got != "assign,assign,branch,branch,branch,get,get,return,return,return,return" {
+		t.Fatalf("nodes %s", got)
+	}
+	// Without the finalizer field the use is an unmapped field.
+	delete(fields, "cm.metadata.finalizers.demo.example/finalizer")
+	_, err = ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Finalize"), opts)
+	d, ok := AsDiagnostic(err)
+	if !ok || d.Construct != "field" || !strings.Contains(d.Reason, "cm.metadata.finalizers.demo.example/finalizer") {
+		t.Fatalf("got %v, want an unmapped finalizer field", err)
+	}
+}
+
+// An error accumulator declared as a bool local starts false, grows by
+// disjunction and is returned by NewAggregate.
+func TestErrorAccumulator(t *testing.T) {
+	opts := helperOptions()
+	opts.Scope["allErrs"] = expr.Symbol{Type: "bool", Quint: "allErrs"}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Aggregate"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assigns, branches, returned []string
+	for _, n := range p.Nodes {
+		switch n.Kind {
+		case "assign":
+			assigns = append(assigns, string(n.Updates["allErrs"]))
+		case "branch":
+			branches = append(branches, string(n.Expression))
+		case "return":
+			returned = append(returned, string(n.ReturnError))
+		}
+	}
+	for _, want := range []string{"false", "(allErrs || true)", "(allErrs || err)"} {
+		if !contains(assigns, want) {
+			t.Errorf("assign %q missing in %v", want, assigns)
+		}
+	}
+	if !contains(branches, "allErrs") || !contains(returned, "allErrs") {
+		t.Fatalf("accumulator not read: branches %v returns %v", branches, returned)
+	}
+}
+
+func contains(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
