@@ -193,6 +193,15 @@ arch support: verification mode (--strict) refuses incomplete semantics: 26 unsu
 ]*kbatch.Job at internal/controller/cronjob_controller.go:163
 ```
 
+A package with several reconcilers can be modelled one reconciler at a
+time: `spec.reconcilers` lists the receiver type names to model, and the
+support report summarizes the others as not selected.
+`testdata/external/capa/managed.yaml` models the `AWSManagedCluster`
+reconciler of Cluster API Provider AWS this way, with the owner read, the
+pause check, the merge patch and the declared predicates and map functions
+of [ADR-0015](adr/0015-cluster-api-helpers.md); extract and generate pass in
+strict mode and `arch check` samples the model.
+
 ## 6. What the declarations cover
 
 `testdata/external/cronjob` also has an abstraction document and a

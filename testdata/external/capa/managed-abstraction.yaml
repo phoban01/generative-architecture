@@ -1,0 +1,67 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: capa-managed
+spec:
+  resources:
+    # The reconciled AWSManagedCluster. One object; its name is the key.
+    - gvk: {group: infrastructure.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedCluster}
+      objects:
+        - {id: mc, namespace: default, name: prod}
+      fields:
+        # The owner reference names the Cluster; the owner read follows it.
+        - {path: [metadata, ownerReferences, name], type: string}
+        - {path: [status, ready], type: bool}
+        # Copied from the control plane: an opaque value, not a host and a
+        # port.
+        - {path: [spec, controlPlaneEndpoint], type: string}
+        - {path: [status, failureDomains], type: string}
+        # The Paused condition the pause check keeps.
+        - {path: [status, conditions, Paused], name: pausedCondition, type: bool}
+      valueDomains:
+        metadata.ownerReferences.name: ['"prod"']
+        status.ready: ['false', 'true']
+        spec.controlPlaneEndpoint: ['""', '"endpoint"']
+        status.failureDomains: ['""', '"domains"']
+        pausedCondition: ['false', 'true']
+      identity:
+        - [metadata, name]
+      references:
+        - owner: true
+          targetGVK: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+    # The owning Cluster: its pause flag and its control plane reference.
+    - gvk: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+      objects:
+        - {id: cluster, namespace: default, name: prod}
+      fields:
+        - {path: [spec, paused], type: bool}
+        - {path: [spec, controlPlaneRef, name], type: string}
+      valueDomains:
+        spec.paused: ['false', 'true']
+        spec.controlPlaneRef.name: ['"prod-cp"']
+      identity:
+        - [metadata, name]
+    # The control plane the Cluster names: the values the controller copies.
+    - gvk: {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+      objects:
+        - {id: cp, namespace: default, name: prod-cp}
+      fields:
+        - {path: [spec, controlPlaneEndpoint], type: string}
+        - {path: [status, failureDomains], type: string}
+      valueDomains:
+        spec.controlPlaneEndpoint: ['""', '"endpoint"']
+        status.failureDomains: ['""', '"domains"']
+      identity:
+        - [metadata, name]
+  locals:
+    # The two results of the pause check (ADR-0015).
+    - {name: isPaused, type: bool}
+    - {name: conditionChanged, type: bool}
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  excludes:
+    - the pause annotation on the AWSManagedCluster; only the Cluster's spec.paused pauses
+    - the watch filter label and the externally-managed annotation; their predicates pass
+    - the host and port of the control plane endpoint and the failure domains; both are opaque values
+    - Kubernetes API errors and retries

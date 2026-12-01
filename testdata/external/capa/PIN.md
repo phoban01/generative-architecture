@@ -57,6 +57,9 @@ stay in the support report.
 
 - `project.yaml` and `constraints.yaml` are hand-written; `arch init` has
   no `--version` flag yet.
+- `managed.yaml` and `managed-abstraction.yaml` model the `AWSManagedCluster`
+  reconciler alone (`spec.reconcilers`); `TestExternalCAPAManagedCluster`
+  extracts, generates and checks it.
 - `generated/support.yaml` is the output of `arch extract`. A test in
   `cmd/arch` keeps it current.
 - `FOLLOWUPS.md` lists the gaps the support report shows, grouped as in

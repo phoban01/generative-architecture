@@ -116,3 +116,57 @@ func TestExternalCAPASupportReportIsCurrent(t *testing.T) {
 		}
 	}
 }
+
+// TestExternalCAPAManagedCluster models the AWSManagedCluster reconciler
+// of the pinned module from the committed abstraction and declarations
+// (managed.yaml, ADR-0015): extract and generate pass in strict mode, the
+// four other reconcilers of the package are summarized as not selected,
+// and arch check samples the model where Quint is installed.
+func TestExternalCAPAManagedCluster(t *testing.T) {
+	loadCAPA(t)
+	projectPath := filepath.Join(capaDir, "managed.yaml")
+	out := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	for _, command := range []string{"extract", "generate"} {
+		stdout.Reset()
+		stderr.Reset()
+		if err := run([]string{"--strict", "--project", projectPath, "--out", out, command}, &stdout, &stderr); err != nil {
+			t.Fatalf("arch %s: %v\n%s", command, err, stderr.String())
+		}
+	}
+	s := readSupport(t, out)
+	if len(s.Unsupported) != 0 || len(s.Unresolved) != 0 {
+		t.Fatalf("extract left %+v %+v", s.Unsupported, s.Unresolved)
+	}
+	notSelected, watches := 0, 0
+	for _, item := range s.Summarized {
+		if item.Reason == "not selected by spec.reconcilers" {
+			notSelected++
+		}
+	}
+	for _, item := range s.Included {
+		if item.Kind == "watch" {
+			watches++
+		}
+	}
+	if notSelected != 4 || watches != 3 {
+		t.Fatalf("%d reconcilers not selected and %d watches, want 4 and 3: %+v", notSelected, watches, s)
+	}
+	for _, name := range []string{"readCluster_noOwner", "ensurePaused_patched", "patchManagedCluster_ok"} {
+		b, err := os.ReadFile(filepath.Join(out, "model.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "name: "+name) {
+			t.Fatalf("the model has no action %s", name)
+		}
+	}
+	if os.Getenv("QUINT_BIN") == "" {
+		t.Skip("QUINT_BIN unset")
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := run([]string{"--strict", "--project", projectPath, "--out", out, "check"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "check passed") {
+		t.Fatalf("arch check: %v\n%s%s", err, stdout.String(), stderr.String())
+	}
+}

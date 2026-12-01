@@ -1,0 +1,99 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: capa-managed
+spec:
+  module: sigs.k8s.io/cluster-api-provider-aws/v2
+  version: v2.13.1
+  packages:
+    - ./controllers
+  # Only the AWSManagedCluster reconciler is modelled by this document; the
+  # other reconcilers of the package are summarized as not selected.
+  reconcilers:
+    - AWSManagedClusterReconciler
+  catalog:
+    # CRDs come from the pinned module and from Cluster API at the version
+    # the module requires, by <module>@<version>/<path>.
+    crds:
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_eksconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_eksconfigtemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_nodeadmconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_nodeadmconfigtemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_awsmanagedcontrolplanes.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_awsmanagedcontrolplanetemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_rosacontrolplanes.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclustercontrolleridentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusterroleidentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusterstaticidentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclustertemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsfargateprofiles.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachines.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachinetemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedclustertemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedmachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosamachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosanetworks.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaocmroleconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaroleconfigs.yaml
+      - sigs.k8s.io/cluster-api@v1.13.4/config/crd/bases/cluster.x-k8s.io_clusters.yaml
+      - sigs.k8s.io/cluster-api@v1.13.4/config/crd/bases/cluster.x-k8s.io_machines.yaml
+  constraints:
+    - constraints.yaml
+  abstraction: managed-abstraction.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  controllers:
+    - receiver: AWSManagedClusterReconciler
+      name: awsmanagedcluster
+      workers: 1
+      retryTicks: 2
+      key: mc
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Reader.Get
+          kind: AWSManagedCluster
+          effect: readManagedCluster
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Reader.Get
+          kind: AWSManagedControlPlane
+          effect: readControlPlane
+        # The owner read follows the owner reference to the Cluster.
+        - call: sigs.k8s.io/cluster-api/util.GetOwnerCluster
+          effect: readCluster
+          shape: ownerRead
+        # The pause check mirrors the Cluster's pause into the condition.
+        - call: sigs.k8s.io/cluster-api-provider-aws/v2/util/paused.EnsurePausedCondition
+          effect: ensurePaused
+          shape: pausedCondition
+        # The patch helper sends a merge patch of the whole object.
+        - call: sigs.k8s.io/cluster-api/util/patch.Helper.Patch
+          effect: patchManagedCluster
+          operation: mergePatch
+      # Building the patch helper writes nothing and never fails.
+      outside:
+        - statement: patchHelper, err := patch.NewHelper(awsManagedCluster, r.Client)
+          results: {err: "false"}
+      # The Cluster API predicates pass: the filter label and the
+      # externally-managed annotation are outside the model.
+      predicates:
+        sigs.k8s.io/cluster-api/util/predicates.ResourceHasFilterLabel: pass
+        sigs.k8s.io/cluster-api/util/predicates.ResourceIsNotExternallyManaged: pass
+        sigs.k8s.io/cluster-api/util/predicates.ClusterPausedTransitions: pass
+      # A Cluster maps to the AWSManagedCluster its infrastructureRef names;
+      # a control plane maps to the AWSManagedCluster of the same name.
+      mappings:
+        sigs.k8s.io/cluster-api/util.ClusterToInfrastructureMapFunc: field:Spec.InfrastructureRef.Name
+        r.managedControlPlaneToManagedCluster: self
+  initial:
+    mc.metadata.ownerReferences.name: '"prod"'
+    mc.status.ready: 'false'
+    mc.spec.controlPlaneEndpoint: '""'
+    mc.status.failureDomains: '""'
+    mc.pausedCondition: 'false'
+    cluster.spec.paused: 'false'
+    cluster.spec.controlPlaneRef.name: '"prod-cp"'
+    cp.spec.controlPlaneEndpoint: '"endpoint"'
+    cp.status.failureDomains: '"domains"'

@@ -120,6 +120,11 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
 		for callee, declared := range effects {
+			if callee.Package != clientPackage {
+				// A declared helper outside the client package: a shape, a
+				// declared operation or a write on a declared object.
+				inv.shapes[callee] = declared[0]
+			}
 			if project.Shapes[declared[0].Operation] || declared[0].Object != "" {
 				inv.shapes[callee] = declared[0]
 			}

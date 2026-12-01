@@ -103,10 +103,29 @@ func extract(p project.Project) (ir.Document, *report.Support, error) {
 		}
 		abs = &a
 	}
-	doc.Controllers = d.Controllers
+	// spec.reconcilers selects the reconcilers to model; the others are
+	// summarized as not selected, and a selection that matches nothing is
+	// an error.
+	selected := map[string]bool{}
+	for _, name := range p.Spec.Reconcilers {
+		selected[name] = false
+	}
 	for _, c := range d.Controllers {
+		if len(selected) > 0 {
+			if _, ok := selected[c.Receiver]; !ok {
+				support.Summarized = append(support.Summarized, report.Item{Kind: "controller", Construct: c.ID, Reason: "not selected by spec.reconcilers", Location: report.Location{File: c.Provenance.Source.File, Line: c.Provenance.Source.Line}})
+				continue
+			}
+			selected[c.Receiver] = true
+		}
+		doc.Controllers = append(doc.Controllers, c)
 		if err := extractController(p, c, cat, abs, &doc, support); err != nil {
 			return doc, nil, fmt.Errorf("controller %s: %w", c.ID, err)
+		}
+	}
+	for _, name := range p.Spec.Reconcilers {
+		if !selected[name] {
+			return doc, nil, fmt.Errorf("spec.reconcilers selects %s, which the packages do not declare", name)
 		}
 	}
 	return doc, support, nil

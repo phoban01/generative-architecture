@@ -16,9 +16,9 @@ updated by the commit that changes it.
 | 6 | Cluster API helpers: `util.GetOwnerCluster`, `GetOwnerMachine`, `GetClusterFromMetadata`, `patch.NewHelper`, `Helper.Patch`, `paused.EnsurePausedCondition`, scope constructors and `Close` | ARCH-7 | Partly closed: ADR-0015 decides the shapes, and `shape: ownerRead` summarizes `GetOwnerCluster` and `GetOwnerMachine` with the result's nil test. Scopes are aliases (`aliases`) and a scope's `Close` or `PatchObject` is a write on a declared `object`. `Helper.Patch` and `PatchObject` are merge patches through `operation: mergePatch`. The pause check is `shape: pausedCondition`, and a deferred `Close` is a patch at every exit. Open: `GetClusterFromMetadata` (a label read). |
 | 7 | Finalizers (`controllerutil.AddFinalizer`, `RemoveFinalizer`, `ContainsFinalizer`) and conditions (`MarkTrue`, `MarkFalse`, `Get`) as abstraction fields | ARCH-12 | Closed for extraction: a finalizer is the keyed bool field `metadata.finalizers.<name>` and a condition the keyed bool field `status.conditions.<type>`, read and written by the helpers (ADR-0015). Open: the replay projection of both. |
 | 8 | A `types.NamespacedName` built from a reference field, then `r.Get` | ARCH-3, ARCH-12 | Partly closed: a key local bound once to the literal resolves at the read. Open: a key field of an object read by a Cluster API helper, which waits for gap 6. |
-| 9 | Struct-valued field copies (`spec.controlPlaneEndpoint`, `status.failureDomains`) need an opaque value domain | ARCH-12 | Open |
+| 9 | Struct-valued field copies (`spec.controlPlaneEndpoint`, `status.failureDomains`) need an opaque value domain | ARCH-12 | Closed for extraction: the abstraction selects the field as a `string` with a value domain of opaque names, and the copy lowers as a field assignment. Open: the replay projection of such a value. |
 | 10 | AWS service interfaces as external effects with declared outcomes; `feature.Gates.Enabled`; `net.DefaultResolver.LookupIPAddr`; `ec2.NewFromConfig` | ARCH-13 | Open |
-| 11 | Defaulting (`Default()`, `SetDefaults_AWSMachineSpec`), events (`record.Warnf`), `DeepCopy` through `pure` and `outside` declarations | ARCH-6 | Open: to confirm with the first abstraction |
+| 11 | Defaulting (`Default()`, `SetDefaults_AWSMachineSpec`), events (`record.Warnf`), `DeepCopy` through `pure` and `outside` declarations | ARCH-6 | Confirmed for `patch.NewHelper`: an `outside` statement with a `false` error. The others wait for the `AWSCluster` declarations. |
 | 12 | Error aggregation: `allErrs = append(allErrs, ...)` then `len(allErrs) > 0` | ARCH-6 | Closed: a `[]error` local declared as a bool local is an error accumulator; `append`, `len` and `kerrors.NewAggregate` lower onto it. |
 
 ## What worked
@@ -30,3 +30,11 @@ updated by the commit that changes it.
   reads every `Reconcile` to the end: 108 unsupported and 2 unresolved
   constructs in one run.
 - The CRDs load from two modules through `<module>@<version>/<path>`.
+- `managed.yaml` models the `AWSManagedCluster` reconciler alone:
+  `spec.reconcilers` selects it, and the other four are summarized as not
+  selected. With the abstraction in `managed-abstraction.yaml` and the
+  declarations of ADR-0015 (an owner read, the pause check, a merge patch,
+  declared predicates and map functions, an `outside` patch helper), extract
+  and generate pass in strict mode, `arch check` samples the model with no
+  findings, and `arch render` draws it. `TestExternalCAPAManagedCluster`
+  runs that sequence.

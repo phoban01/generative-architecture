@@ -55,8 +55,12 @@ type Spec struct {
 	// fetched: a missing module is an error that names the go mod download
 	// command. Without it, the module root is found by walking up from the
 	// document to the go.mod that declares Module.
-	Version     string         `yaml:"version,omitempty"`
-	Packages    []string       `yaml:"packages"`
+	Version  string   `yaml:"version,omitempty"`
+	Packages []string `yaml:"packages"`
+	// Reconcilers selects, by receiver type name, the discovered reconcilers
+	// the project models; the others are listed in the support report as
+	// not selected. Empty selects every reconciler of the packages.
+	Reconcilers []string       `yaml:"reconcilers,omitempty"`
 	Catalog     Catalog        `yaml:"catalog,omitempty"`
 	Constraints []string       `yaml:"constraints,omitempty"`
 	Boundaries  []Boundary     `yaml:"boundaries,omitempty"`
@@ -172,6 +176,13 @@ func (s Spec) Validate() error {
 			return fmt.Errorf("package %q listed twice", pattern)
 		}
 		seen[pattern] = true
+	}
+	seenReconcilers := map[string]bool{}
+	for _, name := range s.Reconcilers {
+		if !identifier.MatchString(name) || seenReconcilers[name] {
+			return fmt.Errorf("reconcilers: %q must be a unique receiver type name", name)
+		}
+		seenReconcilers[name] = true
 	}
 	single := func(v string) []string {
 		if v == "" {
