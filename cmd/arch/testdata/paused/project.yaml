@@ -1,0 +1,42 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: paused
+spec:
+  # A reconciler that checks the pause state of its cluster through a helper
+  # in the shape of Cluster API's paused.EnsurePausedCondition (ADR-0015).
+  module: github.com/phoban01/generative-architecture
+  packages:
+    - ./cmd/arch/testdata/paused
+  catalog:
+    discovery:
+      - discovery.json
+  abstraction: abstraction.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  controllers:
+    - receiver: Reconciler
+      name: paused
+      workers: 1
+      retryTicks: 2
+      key: source
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          kind: ConfigMap
+          effect: readConfigMap
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          kind: Namespace
+          effect: readCluster
+        - call: github.com/phoban01/generative-architecture/cmd/arch/testdata/paused.EnsurePaused
+          effect: ensurePaused
+          shape: pausedCondition
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Update
+          effect: labelConfigMap
+  initial:
+    source.owned: '""'
+    source.pausedCondition: 'false'
+    acme: 'false'

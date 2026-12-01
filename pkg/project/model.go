@@ -96,7 +96,7 @@ type ClientEffect struct {
 }
 
 // Shapes are the helper shapes an effect may declare.
-var Shapes = map[string]bool{"ownerRead": true}
+var Shapes = map[string]bool{"ownerRead": true, "pausedCondition": true}
 
 // Symbol splits Call into its package path, receiver type and method.
 func (e ClientEffect) Symbol() (pkg, receiver, method string, err error) {

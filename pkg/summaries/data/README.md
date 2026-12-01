@@ -104,3 +104,12 @@ selected fields take the caller's values and the version moves on, with
 and conditions in separate requests; the model sends one. A controller
 declares the method under `effects` with `operation: mergePatch`, with the
 object as its argument or named by `object`.
+
+`pausedCondition` is the Cluster API pause check,
+`paused.EnsurePausedCondition(ctx, c, cluster, obj)`. `$paused` is the
+Cluster's `spec.paused` as the caller read it, `$condition` the object's
+`Paused` condition as stored and `$conditionLocal` the caller's copy. When
+they agree nothing is written (`same`); when they differ the condition is
+patched to the pause state (`patched`). `$isPaused` and `$changed` are the
+caller's two bool results, abstraction locals the assignment names. The
+pause annotation on the object itself is not read.

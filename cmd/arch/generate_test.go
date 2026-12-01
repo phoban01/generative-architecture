@@ -926,3 +926,29 @@ func TestGenerateScopeAliasesAndDeclaredWrite(t *testing.T) {
 		t.Fatalf("closeScope_ok %+v in %v", ok, slices.Sorted(maps.Keys(actions)))
 	}
 }
+
+// A helper declared with shape pausedCondition reads the cluster's
+// spec.paused and the object's Paused condition, patches the condition when
+// they differ and binds its two results to the abstraction locals the
+// assignment names (ADR-0015).
+func TestGeneratePausedCondition(t *testing.T) {
+	out, err := generateTo(t, "testdata/paused/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec model.Spec
+	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]model.Action{}
+	for _, a := range spec.Actions {
+		actions[a.Name] = a
+	}
+	same, patched := actions["ensurePaused_same"], actions["ensurePaused_patched"]
+	if !strings.Contains(string(same.Guard), "cluster_spec_paused == ConfigMap_source_pausedCondition") || same.Updates["isPaused"] != "cluster_spec_paused" || same.Updates["changed"] != "false" {
+		t.Fatalf("same %+v in %v", same, slices.Sorted(maps.Keys(actions)))
+	}
+	if patched.Updates["ConfigMap_source_pausedCondition"] != "cluster_spec_paused" || patched.Updates["cm_pausedCondition"] != "cluster_spec_paused" || patched.Updates["changed"] != "true" {
+		t.Fatalf("patched %+v", patched)
+	}
+}

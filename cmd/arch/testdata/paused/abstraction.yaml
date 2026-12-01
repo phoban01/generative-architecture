@@ -1,0 +1,35 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: paused
+spec:
+  resources:
+    - gvk: {group: "", version: v1, kind: ConfigMap}
+      objects:
+        - {id: source, namespace: demo, name: acme}
+      fields:
+        - {path: [metadata, labels, owned], name: owned, type: string}
+        - {path: [status, conditions, Paused], name: pausedCondition, type: bool}
+      valueDomains:
+        owned: ['""', '"true"']
+        pausedCondition: ['false', 'true']
+      identity:
+        - [metadata, name]
+    - gvk: {group: "", version: v1, kind: Namespace}
+      objects:
+        - {id: acme, name: acme}
+      fields:
+        - {path: [spec, paused], type: bool}
+      valueDomains:
+        spec.paused: ['false', 'true']
+      identity:
+        - [metadata, name]
+  locals:
+    - {name: isPaused, type: bool}
+    - {name: changed, type: bool}
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  excludes:
+    - delete
+    - list

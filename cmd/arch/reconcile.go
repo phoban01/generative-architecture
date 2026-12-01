@@ -69,7 +69,7 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 			// A helper with a declared shape: a function (receiver empty)
 			// summarized by the shape's library summary (ADR-0015).
 			if !project.Shapes[e.Shape] {
-				return nil, fmt.Errorf("controller %s: %s: unknown shape %q; shapes are ownerRead", decl.Name, e.Call, e.Shape)
+				return nil, fmt.Errorf("controller %s: %s: unknown shape %q; shapes are ownerRead and pausedCondition", decl.Name, e.Call, e.Shape)
 			}
 			if receiver != "" {
 				return nil, fmt.Errorf("controller %s: %s: a shaped helper is a function, not a method", decl.Name, e.Call)
@@ -77,6 +77,10 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 			consistency := e.Consistency
 			if consistency == "" {
 				consistency = ir.ConsistencyCached
+			}
+			if e.Shape != shapeOwnerRead && e.Consistency == "" {
+				// Only an owner read goes through the cache.
+				consistency = ir.ConsistencyDirect
 			}
 			callee := goflow.Callee{Package: pkg, Method: method}
 			out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: e.Shape, Consistency: consistency})
@@ -391,6 +395,10 @@ func (x *extraction) call(c goflow.Callee, call *ast.CallExpr, _ goflow.Convert)
 		// A write on a declared object, such as a scope's Close patching
 		// the object it holds (ADR-0015).
 		n, err := x.declaredWrite(c, declared[0])
+		return n, err == nil, err
+	}
+	if declared[0].Operation == shapePausedCondition {
+		n, err := x.pausedCondition(c, call, declared[0])
 		return n, err == nil, err
 	}
 	if declared[0].Operation == shapeOwnerRead {

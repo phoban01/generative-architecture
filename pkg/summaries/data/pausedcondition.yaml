@@ -1,0 +1,37 @@
+apiVersion: architecture.local/v1alpha1
+kind: EffectSummaries
+metadata:
+  name: pausedCondition
+spec:
+  summaries:
+    # The Cluster API pause check, paused.EnsurePausedCondition(ctx, c,
+    # cluster, obj): $paused is the Cluster's spec.paused as the caller
+    # read it, $condition the object's Paused condition as stored and
+    # $conditionLocal the caller's copy of it. When they agree, nothing is
+    # written; when they differ, the condition is patched to the pause
+    # state. $isPaused and $changed are the caller's two result locals.
+    # The pause annotation on the object itself is not read (ADR-0015).
+    - operation: pausedCondition
+      consistency: direct
+      bindings: [$exists, $paused, $condition, $conditionLocal, $resourceVersion, $snapshotVersion, $isPaused, $changed]
+      outcomes:
+        - name: same
+          guard: $exists && $paused == $condition
+          updates:
+            $isPaused: $paused
+            $changed: 'false'
+        - name: patched
+          guard: $exists && $paused != $condition
+          updates:
+            $condition: $paused
+            $conditionLocal: $paused
+            $resourceVersion: $resourceVersion + 1
+            $snapshotVersion: $resourceVersion + 1
+            $isPaused: $paused
+            $changed: 'true'
+        - name: notFound
+          guard: '!$exists'
+          error: notFound
+        - name: error
+          guard: 'true'
+          error: transient

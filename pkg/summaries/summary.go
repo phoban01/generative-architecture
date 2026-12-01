@@ -28,7 +28,7 @@ var (
 	// no outcomes to summarize.
 	consistencies = map[string]bool{ir.ConsistencyCached: true, ir.ConsistencyDirect: true}
 	// Shapes are helper summaries that are not client operations (ADR-0015).
-	operations  = map[string]bool{ir.OpGet: true, ir.OpList: true, ir.OpCreate: true, ir.OpUpdate: true, ir.OpPatch: true, ir.OpDelete: true, ir.OpDeleteAllOf: true, ir.OpApply: true, ShapeOwnerRead: true, ShapeMergePatch: true}
+	operations  = map[string]bool{ir.OpGet: true, ir.OpList: true, ir.OpCreate: true, ir.OpUpdate: true, ir.OpPatch: true, ir.OpDelete: true, ir.OpDeleteAllOf: true, ir.OpApply: true, ShapeOwnerRead: true, ShapeMergePatch: true, ShapePausedCondition: true}
 	placeholder = regexp.MustCompile(`\$[A-Za-z][A-Za-z0-9_]*`)
 	subresource = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 )
@@ -160,7 +160,7 @@ func (s Summary) Validate() error {
 		}
 	}
 	if !operations[op] {
-		return fmt.Errorf("summary %s: unknown operation %q; expected get, list, create, update, patch, delete, deleteAllOf, apply or the shapes ownerRead and mergePatch", s.Operation, op)
+		return fmt.Errorf("summary %s: unknown operation %q; expected get, list, create, update, patch, delete, deleteAllOf, apply or the shapes ownerRead, mergePatch and pausedCondition", s.Operation, op)
 	}
 	if !consistencies[s.Consistency] {
 		return fmt.Errorf("summary %s: unknown consistency %q; expected cached or direct", s.Operation, s.Consistency)
@@ -202,3 +202,8 @@ const ShapeOwnerRead = "ownerRead"
 // version precondition, as the Cluster API patch helper sends it
 // (ADR-0015).
 const ShapeMergePatch = "mergePatch"
+
+// ShapePausedCondition is the operation of the Cluster API pause check: it
+// reads the Cluster's spec.paused and patches the object's Paused condition
+// when it differs (ADR-0015).
+const ShapePausedCondition = "pausedCondition"

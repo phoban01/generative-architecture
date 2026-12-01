@@ -302,6 +302,11 @@ spec:
   `obj` names. The abstraction selects `metadata.ownerReferences.name` on
   `obj`'s resource with one value, the owner's name, and declares the
   owner object. `owner == nil` reads whether that reference is set.
+  `shape: pausedCondition` summarizes the Cluster API pause check,
+  `isPaused, changed, err := f(ctx, c, cluster, obj)`: the abstraction
+  selects `spec.paused` on the cluster and `status.conditions.Paused` on
+  the object, both `bool`, and declares `isPaused` and `changed` as `bool`
+  locals.
 - `aliases` maps a selection on a Go local, as `gofmt` prints it, to the
   object local it holds: `clusterScope.AWSCluster: awsCluster` makes field
   reads, writes and calls through the scope read as the local (ADR-0015).

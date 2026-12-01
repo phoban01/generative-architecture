@@ -120,7 +120,7 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
 		for callee, declared := range effects {
-			if declared[0].Operation == shapeOwnerRead || declared[0].Object != "" {
+			if project.Shapes[declared[0].Operation] || declared[0].Object != "" {
 				inv.shapes[callee] = declared[0]
 			}
 		}
