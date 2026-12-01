@@ -194,6 +194,13 @@ type extractor struct {
 	// pointer: a tail call must be a method of the same type.
 	files    []*ast.File
 	receiver types.Type
+	// defers are the deferred function literals in force at the statement
+	// being lowered, outermost first; namedError is the method's named
+	// error result, which a deferred body may set; inDefer marks the
+	// lowering of a deferred body (see defers.go).
+	defers     []*ast.FuncLit
+	namedError string
+	inDefer    bool
 	// loops are the range loops being lowered, innermost last.
 	loops []loopFrame
 	// outside binds the results of outside statements, per statement.
@@ -383,7 +390,12 @@ const kindUnsupported = "unsupported"
 // follows, a terminal node of kind unsupported takes its place, so the
 // skip adds no false fallthrough. Any other error stops extraction.
 func (e *extractor) block(stmts []ast.Stmt, next int) (int, error) {
+	// A deferred literal is in force for the statements after it; the
+	// defers of the enclosing blocks stay in force throughout.
+	outer := e.defers
+	defer func() { e.defers = outer }()
 	for i := len(stmts) - 1; i >= 0; i-- {
+		e.defers = activeDefers(outer, stmts, i)
 		n, err := e.statement(stmts[i], next)
 		if err != nil {
 			ds, ok := AsDiagnostics(err)
@@ -467,6 +479,9 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 		if id, ok, err := e.typedStatement(s, next); ok || err != nil {
 			return id, err
 		}
+		if id, ok, err := e.deferStatement(s, next); ok || err != nil {
+			return id, err
+		}
 		if id, ok, err := e.finalizerStatement(s, next); ok || err != nil {
 			return id, err
 		}
@@ -521,6 +536,9 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 	case *ast.SwitchStmt:
 		return e.switchStmt(x, next)
 	case *ast.ReturnStmt:
+		if e.inDefer {
+			return 0, e.diagnose(s, "defer", "a return inside a deferred body is not modelled")
+		}
 		if id, ok, err := e.tailCall(x, next); ok || err != nil {
 			return id, err
 		}
@@ -564,6 +582,9 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 		}
 		if len(values) > 1 {
 			n.ReturnError = values[1]
+		}
+		if len(e.defers) > 0 {
+			return e.deferredReturn(n, s)
 		}
 		return e.add(n, s, -1, 0), nil
 	case *ast.AssignStmt:
@@ -609,7 +630,7 @@ func (e *extractor) run(source []byte, method *ast.FuncDecl) (*Program, error) {
 	e.opts.Scope = copyScope(e.opts.Scope)
 	e.opts.Errors = copyErrors(e.opts.Errors)
 	if e.info != nil {
-		e.declareErrors(method.Body)
+		e.declareErrors(method)
 		for _, r := range e.opts.Returns {
 			if r.Zero && r.Requeue {
 				e.results = e.resultLocals(method.Body)

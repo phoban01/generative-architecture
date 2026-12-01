@@ -79,17 +79,78 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 180
-    - kind: defer
-      construct: |-
-        defer func() {
-        	if err := clusterScope.Close(); err != nil && reterr == nil {
-        		reterr = err
-        	}
-        }()
-      reason: unsupported Go statement
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
       location:
         file: controllers/awscluster_controller.go
-        line: 194
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
+    - kind: call
+      construct: err := clusterScope.Close()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 195
     - kind: field
       construct: awsCluster.DeletionTimestamp
       reason: unmapped field awsCluster.metadata.deletionTimestamp
@@ -558,17 +619,6 @@ status:
       location:
         file: controllers/awsmachine_controller.go
         line: 223
-    - kind: defer
-      construct: |-
-        defer func() {
-        	if err := machineScope.Close(); err != nil && reterr == nil {
-        		reterr = err
-        	}
-        }()
-      reason: unsupported Go statement
-      location:
-        file: controllers/awsmachine_controller.go
-        line: 228
     - kind: switch
       construct: |-
         switch infraScope := infraCluster.(type) {

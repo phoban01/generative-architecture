@@ -198,3 +198,29 @@ func TestAliasedSelectionIsTheLocal(t *testing.T) {
 		t.Fatalf("branches %v assigns %v", branches, assigns)
 	}
 }
+
+// A deferred function literal runs at every return after it: the named
+// error result takes the return's error, the deferred body runs, and the
+// return carries the named result (ADR-0015).
+func TestDeferredBodyRunsAtEveryReturn(t *testing.T) {
+	fields := map[string]expr.Symbol{"cm.metadata.name": {Type: "string", Quint: "cm_name"}}
+	opts := ownerOptions(fields)
+	opts.Call = helperOptions().Call
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Deferred"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(p); got != "assign,assign,assign,assign,branch,branch,branch,get,get,get,return,return" {
+		t.Fatalf("nodes %s", got)
+	}
+	for _, n := range p.Nodes {
+		if n.Kind == "return" && n.ReturnError != "reterr" {
+			t.Fatalf("return carries %q, want the named result", n.ReturnError)
+		}
+	}
+	_, err = ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "DeferredCall"), opts)
+	d, ok := AsDiagnostic(err)
+	if !ok || d.Construct != "defer" {
+		t.Fatalf("got %v, want a defer diagnostic", err)
+	}
+}

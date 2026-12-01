@@ -914,16 +914,22 @@ func TestGenerateScopeAliasesAndDeclaredWrite(t *testing.T) {
 	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
 		t.Fatal(err)
 	}
-	actions := map[string]model.Action{}
+	// The scope closes in a defer, so the patch occurs at each of the two
+	// returns and its actions are numbered by node.
+	closes, conflicts := 0, 0
 	for _, a := range spec.Actions {
-		actions[a.Name] = a
+		if a.Effect != "closeScope" {
+			continue
+		}
+		if strings.HasSuffix(a.Name, "_conflict") {
+			conflicts++
+		}
+		if strings.HasSuffix(a.Name, "_ok") && a.Updates["ConfigMap_source_owned"] == "cm_owned" {
+			closes++
+		}
 	}
-	if _, conflict := actions["closeScope_conflict"]; conflict {
-		t.Fatalf("a merge patch has no version precondition, but a conflict outcome was generated: %v", slices.Sorted(maps.Keys(actions)))
-	}
-	ok, found := actions["closeScope_ok"]
-	if !found || ok.Updates["ConfigMap_source_owned"] != "cm_owned" {
-		t.Fatalf("closeScope_ok %+v in %v", ok, slices.Sorted(maps.Keys(actions)))
+	if closes != 2 || conflicts != 0 {
+		t.Fatalf("closeScope: %d ok patches at returns and %d conflicts, want 2 and 0 in %+v", closes, conflicts, spec.Actions)
 	}
 }
 

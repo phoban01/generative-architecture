@@ -115,7 +115,23 @@ func calleeOf(obj types.Object, recv types.Type) (Callee, bool) {
 // err != nil lowers to it. Statements are lowered last-first, so this runs
 // before the body is translated. The assignment itself must still be
 // summarized for extraction to succeed.
-func (e *extractor) declareErrors(body *ast.BlockStmt) {
+func (e *extractor) declareErrors(method *ast.FuncDecl) {
+	body := method.Body
+	// A named error result is set by deferred bodies and returned by every
+	// return under them (see defers.go).
+	if method.Type.Results != nil {
+		for _, f := range method.Type.Results.List {
+			for _, name := range f.Names {
+				if obj := e.info.ObjectOf(name); obj != nil && isErrorType(obj.Type()) && name.Name != "_" {
+					e.namedError = name.Name
+					e.opts.Errors[name.Name] = true
+					if _, ok := e.opts.Scope[name.Name]; !ok {
+						e.opts.Scope[name.Name] = expr.Symbol{Type: "bool", Quint: name.Name}
+					}
+				}
+			}
+		}
+	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		x, ok := n.(*ast.AssignStmt)
 		if !ok {
