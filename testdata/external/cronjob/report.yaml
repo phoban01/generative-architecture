@@ -9,41 +9,15 @@ status:
     conformance: 0
     safety: 0
     tool: 0
-    unsupported: 18
+    unsupported: 5
   scope: 'no model: arch extract failed closed on the unmodified controller, so arch generate, check and replay did not run; no tool sampled or replayed anything'
   traces: 0
   transitions: 0
   findings:
     - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:166: declaration "var mostRecentTime *time.Time // find the last run so we can update the status": unsupported Go statement'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:203: closure "finishedType": closure result local finishedType is not a model symbol'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:204: identifier "finishedType": unbound local variable finishedType'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:215: closure "scheduledTimeForJob": closure result local scheduledTimeForJob is not a model symbol'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:220: identifier "scheduledTimeForJob": unbound local variable scheduledTimeForJob'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:221: identifier "mostRecentTime": unbound local variable mostRecentTime'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:222: assign "mostRecentTime = scheduledTimeForJob": unsupported Go statement'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:227: identifier "mostRecentTime": unbound local variable mostRecentTime'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:228: expression "metav1.Time{Time: *mostRecentTime}": unsupported Go expression'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:230: expression "nil": unsupported Go expression'
-    - category: unsupported
       message: 'arch extract: internal/controller/cronjob_controller.go:232: field "cronJob.Status.Active": unmapped field cronJob.status.active'
     - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:234: call "jobRef, err := ref.GetReference(r.Scheme, activeJob)": unsummarized call to k8s.io/client-go/tools/reference.GetReference; declare it as a client operation or an external effect'
-    - category: unsupported
       message: 'arch extract: internal/controller/cronjob_controller.go:239: field "cronJob.Status.Active": unmapped field cronJob.status.active'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:400: closure "missedRun": closure result local missedRun is not a model symbol'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:504: closure "job": closure result local job is not a model symbol'
     - category: unsupported
       message: 'arch generate: not run: arch extract wrote no ir.yaml'
     - category: unsupported
@@ -51,10 +25,10 @@ status:
     - category: unsupported
       message: 'arch replay: not run: arch check sampled no traces'
   inputHashes:
-    abstraction.yaml: 0c110685371bbf3219a73ee0cc0df55f0acdd869ccef183a7c125fa0c5b5dbe2
+    abstraction.yaml: db6273e71299bb21ff3a7b9d76b1f6afea180f40bfaa615f77ec79289a2c705b
     catalog/batch-v1.json: a972f6b207e83e52f80baf5821e20d7b154c788b092a412945c2254566159d15
     config/crd/bases/batch.tutorial.kubebuilder.io_cronjobs.yaml: 4016e4984192bbd6ae9e460e5b39bda35a7fac44ed19a63efa60c16018e83630
     constraints.yaml: d65c2cebdb865f0f4234cfdd8470927640fb9aacf68e7d5f51e7ac7cc57657a4
-    generated/support.yaml: ae155d8f7152d185be679e9facf87b4bd5334672412eb9e3b730a4878340875a
+    generated/support.yaml: 2991d85b4d5ec8ea6fc534a70742f8edb2e1b354dc204888a8fcab8142197512
     internal/controller/cronjob_controller.go: b9bde9f751609f2661062c88b86e73e70125e4fd136475bb6e1eec37686db5aa
-    project.yaml: a7702d7bc4824c3a7b0fb3b966e21de7b07b8e1f034b62231ea9a58b8afd5227
+    project.yaml: b68bdb6ed44e0610c7604e92dec2470349bd61cd2f740a758bb0d6495aba2a03

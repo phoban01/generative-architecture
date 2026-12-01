@@ -91,6 +91,7 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 // extraction holds the model names extraction binds Go objects to.
 type extraction struct {
 	decl    project.Controller
+	abs     abstraction.Abstraction
 	effects map[goflow.Callee][]clientEffect
 	keys    map[string]string // key field symbol -> abstraction object
 	cat     *catalog.Catalog
@@ -103,6 +104,9 @@ type extraction struct {
 	// elements are the loop elements that range over a list of objects:
 	// identities of the resource (ADR-0011).
 	elements map[string]abstraction.Resource
+	// guards are the identity expressions of object locals bound by an
+	// outside statement (ADR-0013); a loop element is its own guard.
+	guards   map[string]string
 	resource map[ir.GVK]abstraction.Resource
 	pkg      *packages.Package // the package of Reconcile, for group-version lookups
 	// goTypes records the Go type of each resource the reconciler holds in
@@ -130,7 +134,7 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 	if err != nil {
 		return nil, goflow.Options{}, err
 	}
-	x := &extraction{decl: decl, effects: effects, keys: map[string]string{requestKey: decl.Key}, cat: cat, info: l.Package.TypesInfo, body: l.Func.Body, locals: map[string]abstraction.Resource{}, lists: map[string]bool{}, elements: map[string]abstraction.Resource{}, resource: map[ir.GVK]abstraction.Resource{}, pkg: l.Package, goTypes: map[ir.GVK]goType{}}
+	x := &extraction{decl: decl, abs: abs, effects: effects, keys: map[string]string{requestKey: decl.Key}, cat: cat, info: l.Package.TypesInfo, body: l.Func.Body, locals: map[string]abstraction.Resource{}, lists: map[string]bool{}, elements: map[string]abstraction.Resource{}, guards: map[string]string{}, resource: map[ir.GVK]abstraction.Resource{}, pkg: l.Package, goTypes: map[ir.GVK]goType{}}
 	for symbol, object := range decl.ObjectKeys {
 		x.keys[symbol] = object
 	}
@@ -194,11 +198,10 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 		}
 		switch s := n.(type) {
 		case *ast.AssignStmt:
-			if len(s.Lhs) != 1 {
-				return true
-			}
-			if id, ok := s.Lhs[0].(*ast.Ident); ok {
-				return declare(id)
+			for _, lhs := range s.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && !declare(id) {
+					return false
+				}
 			}
 		case *ast.RangeStmt:
 			if id, ok := s.Value.(*ast.Ident); ok && id.Name != "_" {
@@ -219,11 +222,21 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 		return nil, goflow.Options{}, err
 	}
 	opts := goflow.Options{File: l.Path, Scope: scope, Returns: []goflow.Return{{Zero: true, Requeue: true}, {Error: true}}}
-	bindings, pure, err := declaredChoices(abs, decl)
+	bindings, pure, outside, err := declaredChoices(abs, decl, scope)
 	if err != nil {
 		return nil, goflow.Options{}, err
 	}
-	opts.Bindings, opts.Pure = bindings, pure
+	opts.Bindings, opts.Pure, opts.Outside = bindings, pure, outside
+	// An object local an outside statement binds to an identity is an
+	// element: calls on it fan out over the objects the identity selects.
+	for _, o := range decl.Outside {
+		for local, guard := range o.Results {
+			if r, ok := x.locals[local]; ok && !x.lists[local] {
+				x.elements[local] = r
+				x.guards[local] = guard
+			}
+		}
+	}
 	opts.Call = x.call
 	opts.ElementCall = x.elementCall
 	opts.Field = x.field
@@ -282,7 +295,7 @@ func (x *extraction) resourceOf(t types.Type) (ir.GVK, bool, error) {
 
 // field maps a selected field of a Go object local to its model variable.
 func (x *extraction) field(root string, fieldPath []string) (expr.Expression, bool) {
-	if r, ok := x.elements[root]; ok {
+	if r, ok := x.elements[root]; ok && x.guards[root] == "" {
 		return x.elementField(root, r, fieldPath)
 	}
 	r, ok := x.locals[root]
@@ -338,7 +351,14 @@ func (x *extraction) call(c goflow.Callee, call *ast.CallExpr, _ goflow.Convert)
 			for _, o := range r.Objects {
 				ids = append(ids, o.ID)
 			}
-			return goflow.Node{}, false, &goflow.FanOut{Root: id.Name, IDs: ids}
+			if guard := x.guards[id.Name]; guard != "" {
+				// An identity bound to a choice local with values fans out
+				// over those values only.
+				if chosen, ok := x.choiceObjects(guard, r); ok {
+					ids = chosen
+				}
+			}
+			return goflow.Node{}, false, &goflow.FanOut{Root: id.Name, Guard: x.guards[id.Name], IDs: ids}
 		}
 	}
 	local, r, err := x.local(objArg)

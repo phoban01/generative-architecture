@@ -288,6 +288,11 @@ func (e *extractor) fieldAssign(x *ast.AssignStmt, lhs *ast.SelectorExpr, next i
 			updates[string(target)] = expr.Expression(strconv.Quote(quantity))
 			return nil
 		}
+		if Code(value) == "nil" {
+			// nil writes the zero value of the field's model type (ADR-0013).
+			updates[string(target)] = expr.Expression(zeroLiteral(symbol.Type))
+			return nil
+		}
 		v, err := e.expression(value, symbol.Type)
 		if err != nil {
 			return err

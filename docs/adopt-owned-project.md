@@ -305,6 +305,14 @@ spec:
 - `pure` lists callees with no model effect, such as a clock the
   controller reads through an embedded interface. A pure call may sit
   inside a log statement.
+- `outside` lists statements the model does not read, by their text as
+  `gofmt` prints it, such as a call that parses a schedule or builds the
+  object to create. The statement adds no node. `results` binds each
+  local it defines to a model expression: a local the environment chooses,
+  another symbol such as a loop element, or a literal; an error result
+  binds to a boolean. An object result bound to an identity makes a create
+  through it fan out over the objects the identity names. An unbound
+  result is opaque, and a use of it needs a choice (ADR-0013).
 - `initial` sets the initial value of each object's field.
 
 Write the properties the model must keep in the `constraints.yaml` that

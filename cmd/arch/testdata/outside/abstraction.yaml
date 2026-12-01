@@ -1,0 +1,29 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: outside
+spec:
+  resources:
+    - gvk: {group: "", version: v1, kind: ConfigMap}
+      objects:
+        - {id: source, namespace: demo, name: source}
+        - {id: copy1, namespace: demo, name: copy-1}
+        - {id: copy2, namespace: demo, name: copy-2}
+      fields:
+        - {path: [data, value], type: string}
+      valueDomains:
+        data.value: ['"a"', '""']
+      identity:
+        - [metadata, name]
+  locals:
+    # Decisions on the schedule and the copy it names (ADR-0012, ADR-0013).
+    - {name: scheduleBroken, type: bool}
+    - {name: noRun, type: bool}
+    - {name: which, type: string, values: ['"copy1"', '"copy2"']}
+  bounds:
+    maxObjectsPerResource: 3
+    maxInvocations: 3
+  excludes:
+    - delete
+    - list
+    - the schedule; its decisions are choices

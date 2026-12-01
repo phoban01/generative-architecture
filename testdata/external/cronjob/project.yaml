@@ -42,5 +42,25 @@ spec:
       choices:
         missedRun.IsZero(): noMissedRun
         missedRun.Add(time.Duration(*cronJob.Spec.StartingDeadlineSeconds) * time.Second).Before(r.Now()): tooLate
+        scheduledTimeForJob != nil: hasScheduledTime
+        mostRecentTime == nil || mostRecentTime.Before(*scheduledTimeForJob): newer
+        mostRecentTime != nil: hasMostRecent
+        '&metav1.Time{Time: *mostRecentTime}': lastRun
       pure:
         - tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler.Now
+      # Statements the model does not read, with their results bound to the
+      # locals above or to a literal (ADR-0013).
+      outside:
+        - statement: missedRun, nextRun, err := getNextSchedule(&cronJob, r.Now())
+          results: {err: scheduleBroken}
+        - statement: _, finishedType := isJobFinished(&job)
+          results: {finishedType: finishedType}
+        - statement: scheduledTimeForJob, err := getScheduledTimeForJob(&job)
+          results: {err: parseFailed}
+        # The declaration carries its line comment, as gofmt prints it.
+        - statement: var mostRecentTime *time.Time // find the last run so we can update the status
+        - statement: mostRecentTime = scheduledTimeForJob
+        - statement: job, err := constructJobForCronJob(&cronJob, missedRun)
+          results: {job: whichRun, err: "false"}
+        - statement: jobRef, err := ref.GetReference(r.Scheme, activeJob)
+          results: {jobRef: activeJob, err: "false"}

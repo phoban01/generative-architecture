@@ -33,97 +33,18 @@ status:
         file: internal/controller/cronjob_controller.go
         line: 557
   unsupported:
-    - kind: declaration
-      construct: |
-        var mostRecentTime *time.Time // find the last run so we can update the status
-      reason: unsupported Go statement
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 166
-    - kind: closure
-      construct: finishedType
-      reason: closure result local finishedType is not a model symbol
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 203
-    - kind: identifier
-      construct: finishedType
-      reason: unbound local variable finishedType
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 204
-    - kind: closure
-      construct: scheduledTimeForJob
-      reason: closure result local scheduledTimeForJob is not a model symbol
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 215
-    - kind: identifier
-      construct: scheduledTimeForJob
-      reason: unbound local variable scheduledTimeForJob
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 220
-    - kind: identifier
-      construct: mostRecentTime
-      reason: unbound local variable mostRecentTime
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 221
-    - kind: assign
-      construct: mostRecentTime = scheduledTimeForJob
-      reason: unsupported Go statement
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 222
-    - kind: identifier
-      construct: mostRecentTime
-      reason: unbound local variable mostRecentTime
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 227
-    - kind: expression
-      construct: 'metav1.Time{Time: *mostRecentTime}'
-      reason: unsupported Go expression
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 228
-    - kind: expression
-      construct: nil
-      reason: unsupported Go expression
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 230
     - kind: field
       construct: cronJob.Status.Active
       reason: unmapped field cronJob.status.active
       location:
         file: internal/controller/cronjob_controller.go
         line: 232
-    - kind: call
-      construct: jobRef, err := ref.GetReference(r.Scheme, activeJob)
-      reason: unsummarized call to k8s.io/client-go/tools/reference.GetReference; declare it as a client operation or an external effect
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 234
     - kind: field
       construct: cronJob.Status.Active
       reason: unmapped field cronJob.status.active
       location:
         file: internal/controller/cronjob_controller.go
         line: 239
-    - kind: closure
-      construct: missedRun
-      reason: closure result local missedRun is not a model symbol
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 400
-    - kind: closure
-      construct: job
-      reason: closure result local job is not a model symbol
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 504
   unresolved:
     - kind: field
       construct: cronJob.spec.failedJobsHistoryLimit

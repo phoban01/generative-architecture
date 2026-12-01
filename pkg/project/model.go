@@ -51,6 +51,10 @@ type Controller struct {
 	// path>.<Func>, that have no model effect, such as a clock the
 	// controller reads. A pure call may appear inside a log statement.
 	Pure []string `yaml:"pure,omitempty"`
+	// Outside lists the statements the model does not read, by their text
+	// as gofmt prints it, with the model expressions their result locals
+	// lower to (ADR-0013).
+	Outside []OutsideStatement `yaml:"outside,omitempty"`
 }
 
 // ClientEffect names the effect of one client method. Call is the method's
@@ -150,6 +154,21 @@ func (s Spec) validateModel() error {
 				return fmt.Errorf("%s: choice %q must be a Go expression and map to an identifier, got %q", at, expression, local)
 			}
 		}
+		statements := map[string]bool{}
+		for _, o := range c.Outside {
+			if strings.TrimSpace(o.Statement) == "" {
+				return fmt.Errorf("%s: an outside statement needs its Go text", at)
+			}
+			if statements[o.Statement] {
+				return fmt.Errorf("%s: outside statement %q listed twice", at, o.Statement)
+			}
+			statements[o.Statement] = true
+			for local, value := range o.Results {
+				if !identifier.MatchString(local) || strings.TrimSpace(value) == "" {
+					return fmt.Errorf("%s: outside statement %q: result %q must be an identifier bound to an expression, got %q", at, o.Statement, local, value)
+				}
+			}
+		}
 		for _, symbol := range c.Pure {
 			if _, _, _, err := PureSymbol(symbol); err != nil {
 				return fmt.Errorf("%s: %w", at, err)
@@ -223,4 +242,14 @@ func PureSymbol(symbol string) (pkg, receiver, method string, err error) {
 		return symbol[:slash+1] + parts[0], "", parts[1], nil
 	}
 	return "", "", "", fmt.Errorf("pure callee %q must be <package path>.<Receiver>.<Method> or <package path>.<Func>", symbol)
+}
+
+// OutsideStatement declares a statement outside the model. Statement is
+// its Go text as gofmt prints it. Results maps a local the statement
+// defines to the model expression every use of it lowers to: an
+// abstraction local the environment chooses, another model symbol or a
+// literal. A local the map leaves out is opaque.
+type OutsideStatement struct {
+	Statement string            `yaml:"statement"`
+	Results   map[string]string `yaml:"results,omitempty"`
 }

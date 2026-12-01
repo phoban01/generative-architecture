@@ -649,13 +649,23 @@ func resourceByKind(abs abstraction.Abstraction, kind string) (abstraction.Resou
 	return abstraction.Resource{}, false
 }
 
-// choiceActions lets the environment set each local a choice binds to
+// choiceActions lets the environment set each local a choice or an outside
+// result binds to
 // every value of its type (ADR-0012): one action per value, enabled while
 // the local holds another value.
 func (c controllerModel) choiceActions() []model.Action {
 	locals := map[string]bool{}
 	for _, local := range c.decl.Choices {
 		locals[local] = true
+	}
+	// A result of an outside statement bound to a choosable local is a
+	// choice too (ADR-0013).
+	for _, o := range c.decl.Outside {
+		for _, local := range o.Results {
+			if _, ok := c.abs.ChoiceValues(local); ok {
+				locals[local] = true
+			}
+		}
 	}
 	var out []model.Action
 	for _, local := range slices.Sorted(maps.Keys(locals)) {

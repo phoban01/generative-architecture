@@ -32,6 +32,9 @@ func ExtractTyped(l Loaded, opts Options) (*Program, error) {
 	}
 	e := &extractor{opts: opts, fset: l.Package.Fset, info: l.Package.TypesInfo, method: l.Func.Body}
 	e.collectClosures()
+	if err := e.collectOutside(); err != nil {
+		return nil, err
+	}
 	return e.run(source, l.Func)
 }
 
@@ -301,6 +304,9 @@ func rootIdent(n ast.Expr) *ast.Ident {
 // false when the identifier is not a symbol it understands, in which case
 // translate falls back to name-based resolution.
 func (e *extractor) typedIdent(x *ast.Ident) (expr.Expression, bool, error) {
+	if v, ok, err := e.outsideIdent(x); ok || err != nil {
+		return v, ok, err
+	}
 	switch o := e.info.Uses[x].(type) {
 	case *types.Const:
 		v, err := e.constant(x, o)

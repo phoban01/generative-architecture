@@ -168,7 +168,7 @@ arch --strict extract
 ```
 
 ```text
-arch extract: unsupported constructs: 15 found, listed in generated/support.yaml
+arch extract: unsupported constructs: 2 found, listed in generated/support.yaml
 ```
 
 Without an IR, the later commands refuse to run:
@@ -181,7 +181,7 @@ arch render
 ```
 
 ```text
-arch generate: generated/ir.yaml not found; arch extract failed closed on 15 unsupported constructs, listed in generated/support.yaml; first: declaration var mostRecentTime *time.Time // find the last run so we can update the status at internal/controller/cronjob_controller.go:166
+arch generate: generated/ir.yaml not found; arch extract failed closed on 2 unsupported constructs, listed in generated/support.yaml; first: field cronJob.Status.Active at internal/controller/cronjob_controller.go:232
 arch check: generated/ir.yaml not found; run arch extract and arch generate first
 arch replay: no traces match generated/traces/*.itf.json; run arch check first or pass --traces
 arch render: no workspace in generated/likec4; run arch generate first

@@ -193,7 +193,7 @@ smallest extension that would support it.
 - Note: since #160 `len` of a list local lowers to its size. The line now
   reports `activeJobs` itself, which gap 18 covers.
 
-### 11. Time values and time arithmetic (partly closed by #145)
+### 11. Time values and time arithmetic (closed by #145 and ADR-0013)
 
 - Construct: `missedRun.IsZero()` (420), the local `tooLate` from
   `missedRun.Add(...).Before(r.Now())` (427 to 431), and `r.Now()` through
@@ -214,6 +214,12 @@ smallest extension that would support it.
   result locals remain outside the model until the author declares the
   decisions that depend on them. `mostRecentTime` (221 to 228) and the
   `*metav1.Time` write are in the same position.
+- Resolution (continued): ADR-0013 lets the pinned project declare the
+  schedule computation, the condition reader, the scheduled-time parser,
+  the Job template and the object reference outside the model, with their
+  results bound to choice locals, to the loop element or to literals. The
+  CronJob report is down to the two writes of `status.active`, a list
+  field (gap 18).
 
 ### 12. Optional and non-scalar fields (closed by #146; time and list fields stay open)
 
@@ -359,6 +365,9 @@ documents keep what an adopter would write.
   `status.active`, the Job conditions (a list of structs), the time fields,
   and `ref.GetReference`, which turns an element into an object reference
   the model does not hold.
+- Remaining (2026-12-01): only `cronJob.Status.Active = nil` and the
+  `append` to it, a list field of object references, stay unsupported. A
+  list field of type `list(string)` in the abstraction would close it.
 
 ### 19. Owner references have no form (closed by #153)
 

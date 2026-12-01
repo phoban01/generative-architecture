@@ -16,8 +16,12 @@ import (
 // FanOut is the error Options.Call returns for a call whose object is the
 // loop element Root, which ranges over the identities IDs.
 type FanOut struct {
-	Root string
-	IDs  []string
+	// Guard is the model expression that names the identity, when it is
+	// not the local Root itself: an object local bound to an identity by an
+	// outside statement (ADR-0013).
+	Guard string
+	Root  string
+	IDs   []string
 }
 
 func (f *FanOut) Error() string {
@@ -32,6 +36,10 @@ func (e *extractor) fanOut(f *FanOut, c Callee, call *ast.CallExpr, s ast.Stmt, 
 	if e.opts.ElementCall == nil || len(f.IDs) == 0 {
 		return 0, e.diagnose(call, "call", "call on loop element "+f.Root+" has no per-object summary")
 	}
+	guard := f.Guard
+	if guard == "" {
+		guard = f.Root
+	}
 	head := next
 	for i := len(f.IDs) - 1; i >= 0; i-- {
 		n, ok, err := e.opts.ElementCall(c, call, f.Root, f.IDs[i], e.expression)
@@ -45,7 +53,7 @@ func (e *extractor) fanOut(f *FanOut, c Callee, call *ast.CallExpr, s ast.Stmt, 
 		if err != nil {
 			return 0, err
 		}
-		head = e.add(Node{Kind: "branch", Expression: expr.Expression(f.Root + " == " + strconv.Quote(f.IDs[i]))}, s, id, head)
+		head = e.add(Node{Kind: "branch", Expression: expr.Expression(guard + " == " + strconv.Quote(f.IDs[i]))}, s, id, head)
 	}
 	return head, nil
 }

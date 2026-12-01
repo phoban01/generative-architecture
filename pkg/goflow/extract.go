@@ -120,7 +120,10 @@ type Options struct {
 	// ElementCall summarizes a call whose object is the loop element root
 	// for one of its identities, id (see FanOut).
 	ElementCall func(c Callee, call *ast.CallExpr, root, id string, convert Convert) (Node, bool, error)
-	Field       func(root string, jsonPath []string) (expr.Expression, bool)
+	// Outside names the statements the model does not read, by their text
+	// as gofmt prints them, with the bindings of their results (ADR-0013).
+	Outside map[string]OutsideStatement
+	Field   func(root string, jsonPath []string) (expr.Expression, bool)
 	// MapKeys names the selected keys of the map field at jsonPath of
 	// root. A map-literal assignment to that field replaces the whole map,
 	// so each selected key it omits takes its absent value. Without
@@ -171,6 +174,10 @@ type extractor struct {
 	frames   []inlineFrame
 	// loops are the range loops being lowered, innermost last.
 	loops []loopFrame
+	// outside binds the results of outside statements, per statement.
+	outside map[*types.Var][]outsideBinding
+	// outsideText indexes Options.Outside by trimmed statement text.
+	outsideText map[string]OutsideStatement
 }
 
 func (e *extractor) expression(n ast.Expr, want string) (expr.Expression, error) {
@@ -268,6 +275,11 @@ func (e *extractor) translate(n ast.Expr) (expr.Expression, error) {
 			var v expr.Expression
 			var ok bool
 			var err error
+			if e.info != nil {
+				if v, ok, err := e.outsideError(x); ok || err != nil {
+					return v, err
+				}
+			}
 			if e.opts.Errors[Code(x.X)] {
 				v, err = e.translate(x.X)
 				ok = true
@@ -346,6 +358,11 @@ func (e *extractor) block(stmts []ast.Stmt, next int) (int, error) {
 	return next, nil
 }
 func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
+	if e.info != nil {
+		if id, ok, err := e.outsideStatement(s, next); ok || err != nil {
+			return id, err
+		}
+	}
 	var callee *Callee
 	if call := statementCall(s); call != nil {
 		if c, ok := e.callee(call); ok {

@@ -1,0 +1,43 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: outside
+spec:
+  # A reconciler whose helper calls are outside the model.
+  module: github.com/phoban01/generative-architecture
+  packages:
+    - ./cmd/arch/testdata/outside
+  catalog:
+    discovery:
+      - discovery.json
+  abstraction: abstraction.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  bounds:
+    maxObjectsPerResource: 3
+    maxInvocations: 3
+  controllers:
+    - receiver: Reconciler
+      name: outside
+      workers: 1
+      retryTicks: 2
+      key: source
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          effect: readSource
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Create
+          effect: createCopy
+      choices:
+        due.IsZero(): noRun
+      outside:
+        - statement: due, err := r.nextRun(source)
+          results: {err: scheduleBroken}
+        - statement: copy, err := r.build(source, due)
+          results: {copy: which, err: "false"}
+  initial:
+    source.data.value: '"a"'
+    copy1.data.value: '""'
+    copy2.data.value: '""'
+    copy1: absent
+    copy2: absent

@@ -102,11 +102,11 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 	}
 	if abs != nil && decl != nil {
 		// Declared choices and pure callees apply in the support pass too.
-		bindings, pure, err := declaredChoices(*abs, *decl)
+		bindings, pure, outside, err := declaredChoices(*abs, *decl, inv.scope)
 		if err != nil {
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
-		opts.Bindings, opts.Pure = bindings, pure
+		opts.Bindings, opts.Pure, opts.Outside = bindings, pure, outside
 	}
 	program, err := goflow.ExtractTyped(l, opts)
 	if err != nil {
@@ -293,6 +293,28 @@ func (inv *inventory) selectFields(info *types.Info, body *ast.BlockStmt, abs ab
 		resources[r.GVK] = r
 	}
 	x := &extraction{cat: cat, pkg: inv.pkg}
+	// A loop element over objects of an abstracted resource is an identity
+	// string (ADR-0011), as the generator declares it.
+	ast.Inspect(body, func(n ast.Node) bool {
+		rs, ok := n.(*ast.RangeStmt)
+		if !ok {
+			return true
+		}
+		id, ok := rs.Value.(*ast.Ident)
+		if !ok || id.Name == "_" {
+			return true
+		}
+		v, ok := info.Defs[id].(*types.Var)
+		if !ok {
+			return true
+		}
+		if gvk, ok, _ := x.resourceOf(v.Type()); ok {
+			if _, ok := resources[gvk]; ok {
+				inv.scope[id.Name] = expr.Symbol{Type: abstraction.TypeString, Quint: id.Name}
+			}
+		}
+		return true
+	})
 	ast.Inspect(body, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
 		if !ok {

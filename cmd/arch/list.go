@@ -177,16 +177,18 @@ func (x *extraction) listCall(c goflow.Callee, call *ast.CallExpr, local string,
 	return goflow.Node{Kind: ir.OpList, Effect: e.Effect, Consistency: e.Consistency, Bindings: b, Options: options}, nil
 }
 
-// declaredChoices builds the frontend's expression bindings and pure
-// callees from a controller declaration (ADR-0012). A choice binds the Go
+// declaredChoices builds the frontend's expression bindings, pure callees
+// and outside statements from a controller declaration (ADR-0012,
+// ADR-0013); every result expression must compile in scope. A choice binds
+// the Go
 // expression's text to an abstraction local the environment chooses; the
 // local must be declared with choosable values.
-func declaredChoices(abs abstraction.Abstraction, decl project.Controller) (map[string]expr.Expression, map[goflow.Callee]bool, error) {
+func declaredChoices(abs abstraction.Abstraction, decl project.Controller, scope map[string]expr.Symbol) (map[string]expr.Expression, map[goflow.Callee]bool, map[string]goflow.OutsideStatement, error) {
 	var bindings map[string]expr.Expression
 	for _, expression := range sortedKeys(decl.Choices) {
 		local := decl.Choices[expression]
 		if _, ok := abs.ChoiceValues(local); !ok {
-			return nil, nil, fmt.Errorf("controller %s: choice %q maps to %s, which is not an abstraction local with choosable values (a bool, or a local with values)", decl.Name, expression, local)
+			return nil, nil, nil, fmt.Errorf("controller %s: choice %q maps to %s, which is not an abstraction local with choosable values (a bool, or a local with values)", decl.Name, expression, local)
 		}
 		if bindings == nil {
 			bindings = map[string]expr.Expression{}
@@ -197,14 +199,28 @@ func declaredChoices(abs abstraction.Abstraction, decl project.Controller) (map[
 	for _, symbol := range decl.Pure {
 		pkg, receiver, method, err := project.PureSymbol(symbol)
 		if err != nil {
-			return nil, nil, fmt.Errorf("controller %s: %w", decl.Name, err)
+			return nil, nil, nil, fmt.Errorf("controller %s: %w", decl.Name, err)
 		}
 		if pure == nil {
 			pure = map[goflow.Callee]bool{}
 		}
 		pure[goflow.Callee{Package: pkg, Receiver: receiver, Method: method}] = true
 	}
-	return bindings, pure, nil
+	var outside map[string]goflow.OutsideStatement
+	for _, o := range decl.Outside {
+		results := map[string]expr.Expression{}
+		for local, value := range o.Results {
+			if _, err := (expr.Compiler{}).Compile(expr.Expression(value), scope, ""); err != nil {
+				return nil, nil, nil, fmt.Errorf("controller %s: outside statement %q: result %s is bound to %q, which is not a model expression: %v", decl.Name, o.Statement, local, value, err)
+			}
+			results[local] = expr.Expression(value)
+		}
+		if outside == nil {
+			outside = map[string]goflow.OutsideStatement{}
+		}
+		outside[o.Statement] = goflow.OutsideStatement{Results: results}
+	}
+	return bindings, pure, outside, nil
 }
 
 func sortedKeys(m map[string]string) []string {
@@ -277,9 +293,34 @@ func (x *extraction) elementCall(c goflow.Callee, call *ast.CallExpr, root, id s
 	if !ok {
 		return goflow.Node{}, false, fmt.Errorf("%s is called with a %s, but no effect is declared for that kind", c, r.GVK.Kind)
 	}
+	if _, declared := x.locals[root]; e.Operation == ir.OpCreate && declared {
+		// An object local bound to an identity by an outside statement is
+		// created with its own field locals (ADR-0013).
+		n, err := x.bindings(c, e, r, id, root)
+		return n, err == nil, err
+	}
 	if e.Operation != ir.OpDelete {
 		return goflow.Node{}, false, fmt.Errorf("%s: only a delete is supported on the loop element %s; a %s needs the object's fields as locals", c, root, e.Operation)
 	}
 	n, err := x.bindings(c, e, r, id, root)
 	return n, err == nil, err
+}
+
+// choiceObjects lists the objects of r that the values of the choice local
+// named guard select: each value is a quoted object id. It reports false
+// when guard is not such a local, so the caller fans out over every object.
+func (x *extraction) choiceObjects(guard string, r abstraction.Resource) ([]string, bool) {
+	values, ok := x.abs.ChoiceValues(guard)
+	if !ok {
+		return nil, false
+	}
+	var ids []string
+	for _, v := range values {
+		id, err := strconv.Unquote(v)
+		if err != nil || !hasObject(r, id) {
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
 }

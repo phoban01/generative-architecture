@@ -125,6 +125,8 @@ branches, assignments, `switch` and early returns, the frontend reads:
 | `int32(i)` and other conversions between integer types | the operand; the model has one integer type |
 | `*obj.Spec.Suspend`, `obj.Spec.Suspend != nil` on a field of pointer-to-basic type | the field's value, and a test of the value against the zero value of its type: the model reads nil as the zero value |
 | A Go expression the controller declaration binds under `choices`, such as `missedRun.IsZero()` | the abstraction local it names; the environment sets the local to each of its values (ADR-0012) |
+| A statement the controller declaration lists under `outside`, such as `job, err := constructJobForCronJob(&cronJob, missedRun)` | no node; each result local lowers to the expression `results` binds it to, an error result to a boolean, an object result to an identity whose create fans out over the objects it names (ADR-0013) |
+| `obj.Status.LastScheduleTime = nil` on a selected field of pointer type | a write of the zero value of the field's model type |
 | A call the controller declaration lists under `pure`, such as `r.Now()` through an embedded `Clock` | no model effect; it may sit inside a log statement and as a statement adds no node |
 | `resource.MustParse("10")` and `resource.NewQuantity` with constant arguments | an opaque quantity value |
 | `"db" + "-credentials"` with constant operands | a string constant |

@@ -1,6 +1,9 @@
 package typed
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Database is a minimal object a Reconciler fetches and records. Its JSON
 // tags follow the usual API conventions: an inlined embedded header, a
@@ -61,4 +64,25 @@ func (r *Reconciler) Paused(db *Database) bool {
 		return false
 	}
 	return *db.Spec.Deadline > 3
+}
+
+func (r *Reconciler) nextRun(db *Database) (*time.Time, error) { return nil, nil }
+
+// Schedule takes decisions on a time the model does not hold: the call that
+// computes it is declared outside the model, its error bound to a choice,
+// and the tests on the time are choices.
+func (r *Reconciler) Schedule(db *Database) (bool, error) {
+	due, err := r.nextRun(db)
+	if err != nil {
+		return false, nil
+	}
+	if due.IsZero() {
+		return false, nil
+	}
+	var last *time.Time
+	last = due
+	if last != nil {
+		db.Spec.Deadline = nil
+	}
+	return true, nil
 }

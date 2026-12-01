@@ -56,6 +56,18 @@ spec:
     - {name: activeJobs, type: list(string)}
     - {name: failedJobs, type: list(string)}
     - {name: successfulJobs, type: list(string)}
+    # Results of the statements the model does not read (ADR-0013): whether
+    # the schedule parses, each Job's finished condition, whether its
+    # scheduled time parses and is the newest, the last run the status
+    # records, and which run the Job template builds.
+    - {name: scheduleBroken, type: bool}
+    - {name: finishedType, type: string, values: ['""', '"Complete"', '"Failed"']}
+    - {name: parseFailed, type: bool}
+    - {name: hasScheduledTime, type: bool}
+    - {name: newer, type: bool}
+    - {name: hasMostRecent, type: bool}
+    - {name: lastRun, type: string, values: ['""', '"2026-01-01T00:00:00Z"', '"2026-01-01T00:01:00Z"']}
+    - {name: whichRun, type: string, values: ['"run1"', '"run2"']}
   bounds:
     # One CronJob and the Jobs of two scheduled runs; four reconciles.
     maxObjectsPerResource: 2

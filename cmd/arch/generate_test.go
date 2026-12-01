@@ -779,3 +779,56 @@ func TestGenerateLoopElement(t *testing.T) {
 		t.Fatalf("quint typecheck: %v\n%s", err, out)
 	}
 }
+
+// A statement declared outside the model adds no node: its error result
+// lowers to the bound choice, its object result is an identity the
+// environment chooses, and a create through it fans out over the objects
+// the identity selects (ADR-0013).
+func TestGenerateOutsideStatements(t *testing.T) {
+	out, err := generateTo(t, "testdata/outside/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec model.Spec
+	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
+		t.Fatal(err)
+	}
+	var broken, selects bool
+	creates := map[string]bool{}
+	for _, a := range spec.Actions {
+		pc := string(a.Updates[pcVariable])
+		if strings.Contains(pc, "scheduleBroken") {
+			broken = true
+		}
+		if strings.Contains(pc, `(which == "copy1")`) {
+			selects = true
+		}
+		if a.Effect == "createCopy" {
+			for name, v := range a.Updates {
+				if strings.HasSuffix(name, "_exists") && v == "true" {
+					creates[name] = true
+				}
+			}
+		}
+	}
+	if !broken || !selects || !creates["ConfigMap_copy1_exists"] || !creates["ConfigMap_copy2_exists"] {
+		t.Fatalf("broken=%v selects=%v creates=%v", broken, selects, creates)
+	}
+	if _, ok := spec.State["choose_which_0"]; ok {
+		t.Fatal("a choice action became state")
+	}
+	actions := map[string]bool{}
+	for _, a := range spec.Actions {
+		actions[a.Name] = true
+	}
+	if !actions["choose_which_1"] || !actions["choose_scheduleBroken_1"] {
+		t.Fatalf("choice actions missing: %v", slices.Sorted(maps.Keys(actions)))
+	}
+	quint := os.Getenv("QUINT_BIN")
+	if quint == "" {
+		t.Skip("QUINT_BIN not set; skipping Quint typecheck")
+	}
+	if out, err := exec.Command(quint, "typecheck", filepath.Join(out, "Model.qnt")).CombinedOutput(); err != nil {
+		t.Fatalf("quint typecheck: %v\n%s", err, out)
+	}
+}
