@@ -88,7 +88,9 @@ type ClientEffect struct {
 	// Object names the Go local a write addresses when no argument does,
 	// such as the object a scope's Close patches. Such a call names no
 	// client method, so Operation says what it does: update, create,
-	// delete or patch.
+	// delete or mergePatch, a whole-object merge patch with no version
+	// precondition. Operation alone declares a helper method with an object
+	// argument, such as the Cluster API patch helper's Patch(ctx, obj).
 	Object    string `yaml:"object,omitempty"`
 	Operation string `yaml:"operation,omitempty"`
 }

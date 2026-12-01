@@ -30,7 +30,7 @@ spec:
         # Close writes the ConfigMap the scope holds; no argument names it.
         - call: github.com/phoban01/generative-architecture/cmd/arch/testdata/scoped.Scope.Close
           effect: closeScope
-          operation: update
+          operation: mergePatch
           object: cm
       # The scope holds the ConfigMap local.
       aliases:

@@ -918,6 +918,9 @@ func TestGenerateScopeAliasesAndDeclaredWrite(t *testing.T) {
 	for _, a := range spec.Actions {
 		actions[a.Name] = a
 	}
+	if _, conflict := actions["closeScope_conflict"]; conflict {
+		t.Fatalf("a merge patch has no version precondition, but a conflict outcome was generated: %v", slices.Sorted(maps.Keys(actions)))
+	}
 	ok, found := actions["closeScope_ok"]
 	if !found || ok.Updates["ConfigMap_source_owned"] != "cm_owned" {
 		t.Fatalf("closeScope_ok %+v in %v", ok, slices.Sorted(maps.Keys(actions)))

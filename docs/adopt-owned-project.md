@@ -308,7 +308,10 @@ spec:
   The scope's constructor is an `outside` statement with a `false` error.
 - `object` and `operation` on an effect declare a write whose object is
   no argument, such as a scope's `Close`: `object` names the Go local it
-  writes and `operation` is `update`, `create`, `delete` or `patch`.
+  writes and `operation` is `update`, `create`, `delete` or `mergePatch`, a
+  whole-object merge patch with no version precondition. `operation` alone
+  declares a helper method whose object is its argument, such as the
+  Cluster API patch helper's `Patch(ctx, obj)`.
 - `objectKeys` and `locals` map Go key fields and object locals to
   abstraction objects and locals. A Go local of basic type with the name
   of a declared abstraction local is that local: a counter of type `int`,

@@ -96,3 +96,11 @@ being set. Its outcomes are `found` (the owner exists and is read into the
 result local), `noOwner` (no owner reference: nil result, no error),
 `notFound` and `error`. A controller declares the helper under `effects`
 with `shape: ownerRead`.
+
+`mergePatch` is a whole-object merge patch without a version precondition,
+as the Cluster API patch helper and a scope's `PatchObject` send it: the
+selected fields take the caller's values and the version moves on, with
+`notFound` and `error` as the other outcomes. The helper sends spec, status
+and conditions in separate requests; the model sends one. A controller
+declares the method under `effects` with `operation: mergePatch`, with the
+object as its argument or named by `object`.

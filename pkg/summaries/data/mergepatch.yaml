@@ -1,0 +1,28 @@
+apiVersion: architecture.local/v1alpha1
+kind: EffectSummaries
+metadata:
+  name: mergePatch
+spec:
+  summaries:
+    # A whole-object merge patch without a version precondition, as the
+    # Cluster API patch helper and a scope's PatchObject send it: the
+    # selected fields take the caller's values and the version moves on. A
+    # patch computed from a diff is not told apart from the whole object.
+    # The patch helper sends spec, status and conditions in separate
+    # requests; the model sends one (ADR-0015).
+    - operation: mergePatch
+      consistency: direct
+      bindings: [$exists, $object, $resourceVersion, $value, $snapshotVersion]
+      outcomes:
+        - name: ok
+          guard: $exists
+          updates:
+            $object: $value
+            $resourceVersion: $resourceVersion + 1
+            $snapshotVersion: $resourceVersion + 1
+        - name: notFound
+          guard: '!$exists'
+          error: notFound
+        - name: error
+          guard: 'true'
+          error: transient

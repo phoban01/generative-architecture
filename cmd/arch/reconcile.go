@@ -82,13 +82,13 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 			out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: e.Shape, Consistency: consistency})
 			continue
 		}
-		if e.Object != "" {
-			// A write on a declared object names no client method; the
-			// declaration says what it does (ADR-0015).
+		if e.Object != "" || e.Operation != "" {
+			// A write on a declared object, or a helper with a declared operation,
+			// names no client method; the declaration says what it does (ADR-0015).
 			switch e.Operation {
-			case ir.OpUpdate, ir.OpCreate, ir.OpDelete, ir.OpPatch:
+			case ir.OpUpdate, ir.OpCreate, ir.OpDelete, summaries.ShapeMergePatch:
 			default:
-				return nil, fmt.Errorf("controller %s: %s: an effect with object needs operation update, create, delete or patch, got %q", decl.Name, e.Call, e.Operation)
+				return nil, fmt.Errorf("controller %s: %s: an effect with object or operation needs update, create, delete or mergePatch, got %q", decl.Name, e.Call, e.Operation)
 			}
 			consistency := e.Consistency
 			if consistency == "" {
@@ -833,7 +833,7 @@ func (x *extraction) bindings(c goflow.Callee, e clientEffect, r abstraction.Res
 	case e.Operation == ir.OpGet:
 		b["$resourceVersion"] = version
 		vectors["$object"], vectors["$snapshot"] = values, snapshots
-	case e.Operation == ir.OpUpdate, e.Operation == ir.OpCreate:
+	case e.Operation == ir.OpUpdate, e.Operation == ir.OpCreate, e.Operation == summaries.ShapeMergePatch:
 		b["$resourceVersion"] = version
 		vectors["$object"], vectors["$value"] = values, snapshots
 	case e.Operation == summaries.OperationKey(ir.OpUpdate, "status"), e.Operation == summaries.OperationKey(ir.OpPatch, "status"):

@@ -23,9 +23,9 @@ func NewScope(c client.Client, cm *corev1.ConfigMap) (*Scope, error) {
 	return &Scope{Client: c, CM: cm}, nil
 }
 
-// Close writes the ConfigMap back.
+// Close patches the ConfigMap back, as the Cluster API patch helper does.
 func (s *Scope) Close(ctx context.Context) error {
-	return s.Client.Update(ctx, s.CM)
+	return s.Client.Patch(ctx, s.CM, client.Merge)
 }
 
 // Reconciler labels the ConfigMap through a scope.
