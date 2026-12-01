@@ -20,6 +20,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/catalog"
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/krm"
+	"github.com/phoban01/generative-architecture/pkg/modcache"
 )
 
 // Kind is the KRM kind of a project document.
@@ -28,7 +29,9 @@ const Kind = "Project"
 var boundName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 
 // Catalog names the sources of the resource catalog: CRD manifests and
-// saved API discovery snapshots, relative to the document.
+// saved API discovery snapshots, relative to the document. A source may
+// also be a file in a module of the Go module cache, written
+// <module>@<version>/<path> (ADR-0014); nothing is fetched or copied.
 type Catalog struct {
 	CRDs      []string `yaml:"crds,omitempty"`
 	Discovery []string `yaml:"discovery,omitempty"`
@@ -45,7 +48,14 @@ type Runtime struct {
 // patterns relative to the module root (as `go build` reads them); every
 // other path is relative to the document.
 type Spec struct {
-	Module      string         `yaml:"module"`
+	Module string `yaml:"module"`
+	// Version pins the module to a version in the Go module cache
+	// (ADR-0014). When it is set, the module root is the module's cache
+	// directory, the document may live outside the module, and nothing is
+	// fetched: a missing module is an error that names the go mod download
+	// command. Without it, the module root is found by walking up from the
+	// document to the go.mod that declares Module.
+	Version     string         `yaml:"version,omitempty"`
 	Packages    []string       `yaml:"packages"`
 	Catalog     Catalog        `yaml:"catalog,omitempty"`
 	Constraints []string       `yaml:"constraints,omitempty"`
@@ -73,8 +83,12 @@ type Project struct {
 	Name string
 	Spec Spec
 	// Dir is the directory of the document; Root is the module root that
-	// declares spec.module, found by walking up from Dir.
+	// declares spec.module, found by walking up from Dir, or the module's
+	// directory in the module cache when spec.version pins it.
 	Dir, Root string
+	// ModuleSum is the zip hash of the pinned module version (the h1: line
+	// of go.sum); empty when the module is not pinned.
+	ModuleSum string
 	// Hashes maps each consumed document (the project document itself,
 	// catalog sources, constraints and boundaries), relative to Dir, to its
 	// SHA-256.
@@ -94,8 +108,14 @@ func Load(path string) (Project, error) {
 	if err = p.Spec.Validate(); err != nil {
 		return p, fmt.Errorf("%s: %w", path, err)
 	}
-	p.Root, err = findModuleRoot(p.Dir, p.Spec.Module)
-	if err != nil {
+	if p.Spec.Version != "" {
+		if p.Root, err = modcache.Dir(p.Spec.Module, p.Spec.Version); err != nil {
+			return p, fmt.Errorf("%s: %w", path, err)
+		}
+		if p.ModuleSum, err = modcache.Sum(p.Spec.Module, p.Spec.Version); err != nil {
+			return p, fmt.Errorf("%s: %w", path, err)
+		}
+	} else if p.Root, err = findModuleRoot(p.Dir, p.Spec.Module); err != nil {
 		return p, fmt.Errorf("%s: %w", path, err)
 	}
 	for _, pattern := range p.Spec.Packages {
@@ -108,17 +128,36 @@ func Load(path string) (Project, error) {
 		return p, err
 	}
 	for _, rel := range p.Documents() {
-		if err = p.record(rel, filepath.Join(p.Dir, rel)); err != nil {
+		full, err := p.Resolve(rel)
+		if err != nil {
+			return p, fmt.Errorf("%s: %w", path, err)
+		}
+		if err = p.record(rel, full); err != nil {
 			return p, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	return p, nil
 }
 
+// Pinned reports whether the module is read from the module cache at a
+// declared version.
+func (p Project) Pinned() bool { return p.Spec.Version != "" }
+
+// Resolve returns the file a document reference names: a path relative to
+// Dir, or a file in a pinned module written <module>@<version>/<path>.
+func (p Project) Resolve(rel string) (string, error) {
+	return modcache.Resolve(p.Dir, rel)
+}
+
 // Validate checks the document payload without touching the file system.
 func (s Spec) Validate() error {
 	if err := module.CheckImportPath(s.Module); err != nil {
 		return fmt.Errorf("invalid module: %w", err)
+	}
+	if s.Version != "" {
+		if err := modcache.Check(s.Module, s.Version); err != nil {
+			return fmt.Errorf("invalid version: %w", err)
+		}
 	}
 	if len(s.Packages) == 0 {
 		return fmt.Errorf("at least one package is required")
@@ -190,7 +229,11 @@ func (p Project) Paths() []string {
 	docs := p.Documents()
 	out := make([]string, len(docs))
 	for i, rel := range docs {
-		out[i] = filepath.Join(p.Dir, rel)
+		full, err := p.Resolve(rel)
+		if err != nil {
+			full = filepath.Join(p.Dir, rel)
+		}
+		out[i] = full
 	}
 	return out
 }
@@ -211,14 +254,22 @@ func (p Project) LoadCatalog() (*catalog.Catalog, error) {
 	c := catalog.New()
 	var crds []string
 	for _, rel := range p.Spec.Catalog.CRDs {
-		crds = append(crds, filepath.Join(p.Dir, rel))
+		full, err := p.Resolve(rel)
+		if err != nil {
+			return nil, err
+		}
+		crds = append(crds, full)
 	}
 	entries, err := catalog.LoadCRDs(crds...)
 	if err != nil {
 		return nil, err
 	}
 	for _, rel := range p.Spec.Catalog.Discovery {
-		more, err := catalog.LoadDiscovery(filepath.Join(p.Dir, rel))
+		full, err := p.Resolve(rel)
+		if err != nil {
+			return nil, err
+		}
+		more, err := catalog.LoadDiscovery(full)
 		if err != nil {
 			return nil, err
 		}

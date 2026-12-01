@@ -31,7 +31,7 @@ func runSupport(g globals, args []string) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("arch support: unexpected arguments %v", fs.Args())
 	}
-	p, err := project.Load(g.project)
+	p, err := loadProject(g)
 	if err != nil {
 		return fmt.Errorf("arch support: %w", err)
 	}

@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+
+	"github.com/phoban01/generative-architecture/pkg/modcache"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -64,10 +66,16 @@ type File struct {
 type Receipt struct {
 	// Root is the directory paths are relative to. It is not part of the
 	// document: a receipt is read back against a checkout.
-	Root     string   `yaml:"-"`
-	Module   string   `yaml:"module"`
-	Packages []string `yaml:"packages"`
-	Extra    []string `yaml:"extra,omitempty"`
+	Root   string `yaml:"-"`
+	Module string `yaml:"module"`
+	// Version and ModuleSum identify a module pinned in the Go module cache
+	// (ADR-0014): the version and the zip hash (h1:) the cache recorded for
+	// it. A pinned receipt lists the project documents only; the module's
+	// files are identified by the hash, and Root is the document directory.
+	Version   string   `yaml:"version,omitempty"`
+	ModuleSum string   `yaml:"moduleSum,omitempty"`
+	Packages  []string `yaml:"packages"`
+	Extra     []string `yaml:"extra,omitempty"`
 	// Owned lists the owned inputs: slash-separated paths relative to the
 	// root, sorted. An entry owns the file it names and every file under
 	// it. The entry "." owns the whole root. Collect records the directory
@@ -278,8 +286,9 @@ func Collect(root string, patterns []string, extra []string, tools map[string]st
 			return Receipt{}, err
 		}
 	}
+	refs := map[string]string{}
 	for _, rel := range extra {
-		if err := addExtra(abs, rel, paths); err != nil {
+		if err := addExtra(abs, rel, paths, refs); err != nil {
 			return Receipt{}, err
 		}
 	}
@@ -296,27 +305,41 @@ func Collect(root string, patterns []string, extra []string, tools map[string]st
 		if err != nil {
 			return Receipt{}, err
 		}
+		name := filepath.ToSlash(rel)
+		if ref, ok := refs[path]; ok {
+			name = ref
+		}
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return Receipt{}, err
 		}
-		r.Files = append(r.Files, File{Path: filepath.ToSlash(rel), SHA256: fmt.Sprintf("%x", sha256.Sum256(b))})
+		r.Files = append(r.Files, File{Path: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(b))})
 	}
 	sort.Slice(r.Files, func(i, j int) bool { return r.Files[i].Path < r.Files[j].Path })
 	return r, nil
 }
 
-func addExtra(root, rel string, paths map[string]bool) error {
+// addExtra records the files an extra path names. A file in a pinned module,
+// <module>@<version>/<path>, lies outside the root; refs keeps the reference
+// it is recorded under.
+func addExtra(root, rel string, paths map[string]bool, refs map[string]string) error {
 	if rel == "" || filepath.IsAbs(rel) {
 		return fmt.Errorf("receipt: extra path %q must be relative to the root", rel)
 	}
-	path := filepath.Join(root, filepath.FromSlash(rel))
+	path, err := modcache.Resolve(root, rel)
+	if err != nil {
+		return fmt.Errorf("receipt: %w", err)
+	}
+	_, _, _, pinned := modcache.Split(rel)
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("receipt: %w", err)
 	}
 	if !info.IsDir() {
 		paths[path] = true
+		if pinned {
+			refs[path] = rel
+		}
 		return nil
 	}
 	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
@@ -325,6 +348,13 @@ func addExtra(root, rel string, paths map[string]bool) error {
 		}
 		if d.Type().IsRegular() {
 			paths[p] = true
+			if pinned {
+				sub, err := filepath.Rel(path, p)
+				if err != nil {
+					return err
+				}
+				refs[p] = rel + "/" + filepath.ToSlash(sub)
+			}
 		}
 		return nil
 	})
@@ -358,11 +388,17 @@ func Verify(r Receipt) ([]Drift, error) {
 	var extra []string
 	for _, rel := range r.Extra {
 		// A removed extra path is drift, not a collection failure.
-		if exists(filepath.Join(r.Root, filepath.FromSlash(rel))) {
+		if existsRef(r.Root, rel) {
 			extra = append(extra, rel)
 		}
 	}
-	current, err := Collect(r.Root, r.Packages, extra, r.Tools)
+	var current Receipt
+	var err error
+	if r.Pinned() {
+		current, err = CollectPinned(r.Root, r.Module, r.Version, r.Packages, extra, r.Tools)
+	} else {
+		current, err = Collect(r.Root, r.Packages, extra, r.Tools)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -396,6 +432,11 @@ func Compare(want, got Receipt) []Drift {
 		if _, ok := recorded[path]; !ok {
 			out = append(out, Drift{Kind: Added, Path: path, Got: hash})
 		}
+	}
+	// A pinned module's content is its zip hash; the cache is immutable, so
+	// a different hash means another copy of the module.
+	if want.Pinned() && got.ModuleSum != want.ModuleSum {
+		out = append(out, Drift{Kind: Changed, Path: want.pin(), Want: want.ModuleSum, Got: got.ModuleSum})
 	}
 	for name, version := range want.Tools {
 		if now := got.Tools[name]; now != version {

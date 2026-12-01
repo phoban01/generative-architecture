@@ -18,9 +18,13 @@ There are two paths:
 
 The example is the kubebuilder CronJob tutorial controller, pinned under
 `testdata/external/cronjob` (Checkpoint B,
-[ADR-0008](adr/0008-checkpoint-b-findings.md)). Extraction fails closed on
-it today. The boundary examples are the Flux and Cluster API documents
-under `pkg/boundary/library`.
+[ADR-0008](adr/0008-checkpoint-b-findings.md)). It extracts, generates and
+checks with its committed abstraction and declarations. A second pin,
+Cluster API Provider AWS under `testdata/external/capa` (Checkpoint D,
+[ADR-0014](adr/0014-checkpoint-d-cluster-api-provider-aws.md)), shows the
+module-version pin and a support report that is still open. The boundary
+examples are the Flux and Cluster API documents under
+`pkg/boundary/library`.
 
 `TestUpstreamProjectGuideWalk` in `cmd/arch/guide_test.go` runs every
 command in this guide on a copy of the pinned controller, with
@@ -28,6 +32,38 @@ command in this guide on a copy of the pinned controller, with
 guide shows and runs the Go calls it describes.
 
 ## 1. Pin the upstream source
+
+There are two ways to pin. Pin the module version when the controller is a
+published Go module; copy the files when it is not.
+
+### Pin a module version
+
+Name the module and its version in the project document:
+
+```yaml
+spec:
+  module: sigs.k8s.io/cluster-api-provider-aws/v2
+  version: v2.13.1
+  packages:
+    - ./controllers
+```
+
+arch reads the module from the Go module cache at that version and never
+fetches. A missing module fails with the `go mod download` command that
+fills the cache. The go command verifies the cache against `go.sum`, so the
+module's zip hash identifies every upstream file; the receipt records the
+module, the version and that hash instead of each file. A catalog source
+may name a CRD inside any cached module as `<module>@<version>/<path>`.
+`testdata/external/capa` shows the layout: `project.yaml`,
+`constraints.yaml`, `PIN.md` with the pin and the two download commands,
+and nothing copied. Fill the cache once:
+
+```sh
+go mod download sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1
+cd "$(go env GOMODCACHE)/sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1" && go mod download
+```
+
+### Copy the files
 
 Copy the upstream files you need into a directory of your repository, such
 as `testdata/external/<name>` or `third_party/<name>`. Do not edit them.

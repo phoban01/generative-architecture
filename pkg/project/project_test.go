@@ -121,3 +121,65 @@ func TestLoadFailures(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadPinnedModule reads a project whose module is pinned in the module
+// cache: the root is the cache directory, and a catalog source may name a
+// file in a module (ADR-0014).
+func TestLoadPinnedModule(t *testing.T) {
+	const module = "sigs.k8s.io/controller-runtime"
+	version := dependency(t, module)
+	doc := strings.NewReplacer(
+		"module: example.org/sample", "module: "+module+"\n  version: "+version,
+		"packages: [./controllers]", "packages: [./pkg/client]",
+		"constraints: [constraints.yaml]", "constraints: [constraints.yaml, "+module+"@"+version+"/go.mod]",
+	).Replace(good)
+	path := writeSample(t, doc)
+	p, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Pinned() || p.Dir != filepath.Dir(path) || p.Root == p.Dir || !strings.HasSuffix(p.Root, "controller-runtime@"+version) {
+		t.Fatalf("root %s dir %s", p.Root, p.Dir)
+	}
+	if !strings.HasPrefix(p.ModuleSum, "h1:") {
+		t.Fatalf("module sum %q", p.ModuleSum)
+	}
+	pinnedFile := module + "@" + version + "/go.mod"
+	if len(p.Hashes) != 4 || len(p.Hashes[pinnedFile]) != 64 {
+		t.Fatalf("hashes %v", p.Hashes)
+	}
+	if got := p.Paths(); len(got) != 3 || got[2] != filepath.Join(p.Root, "go.mod") {
+		t.Fatalf("paths %v", got)
+	}
+	for name, tc := range map[string]struct{ doc, want string }{
+		"absent version":   {strings.Replace(doc, "version: "+version, "version: v0.0.1-absent", 1), "go mod download"},
+		"bad version":      {strings.Replace(doc, "version: "+version, "version: "+strings.TrimPrefix(version, "v"), 1), "invalid version"},
+		"missing package":  {strings.Replace(doc, "./pkg/client", "./pkg/absent", 1), "absent"},
+		"escaping pinned":  {strings.Replace(doc, version+"/go.mod", version+"/../x/go.mod", 1), "inside the module"},
+		"absent in module": {strings.Replace(doc, version+"/go.mod", version+"/absent.yaml", 1), "absent.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeSample(t, tc.doc))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// dependency returns the version this repository requires of a module.
+func dependency(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == path {
+			return fields[1]
+		}
+	}
+	t.Fatalf("go.mod does not require %s", path)
+	return ""
+}

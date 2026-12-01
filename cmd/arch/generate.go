@@ -22,6 +22,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/krm"
 	"github.com/phoban01/generative-architecture/pkg/likec4"
+	"github.com/phoban01/generative-architecture/pkg/modcache"
 	"github.com/phoban01/generative-architecture/pkg/model"
 	"github.com/phoban01/generative-architecture/pkg/project"
 	"github.com/phoban01/generative-architecture/pkg/receipt"
@@ -131,7 +132,7 @@ func generate(g globals) (generated, error) { return generateWith(g, nil) }
 // written to disk.
 func generateWith(g globals, overlay map[string][]byte) (generated, error) {
 	var gen generated
-	p, err := project.Load(g.project)
+	p, err := loadProject(g)
 	if err != nil {
 		return gen, err
 	}
@@ -529,17 +530,27 @@ func (gen generated) receipt() (generationReceipt, error) {
 	if err != nil {
 		return generationReceipt{}, err
 	}
-	dir := relative(p.Root, abs)
-	var extra []string
-	for _, rel := range p.SortedHashes() {
-		extra = append(extra, filepath.ToSlash(filepath.Join(dir, rel)))
-	}
-	// A boundary's model and contracts are inputs too; the document itself
-	// is already among the project's hashes.
+	// Paths are relative to the receipt root: the module root, or the
+	// document directory when the module is pinned in the module cache
+	// (ADR-0014). A <module>@<version>/<path> reference stays as it is.
 	root, err := filepath.Abs(p.Root)
 	if err != nil {
 		return generationReceipt{}, err
 	}
+	if p.Pinned() {
+		root = abs
+	}
+	dir := relative(root, abs)
+	var extra []string
+	for _, rel := range p.SortedHashes() {
+		if _, _, _, pinned := modcache.Split(rel); pinned {
+			extra = append(extra, rel)
+			continue
+		}
+		extra = append(extra, filepath.ToSlash(filepath.Join(dir, rel)))
+	}
+	// A boundary's model and contracts are inputs too; the document itself
+	// is already among the project's hashes.
 	seen := map[string]bool{}
 	for _, f := range extra {
 		seen[f] = true
@@ -557,7 +568,13 @@ func (gen generated) receipt() (generationReceipt, error) {
 		}
 	}
 	sort.Strings(extra)
-	r, err := receipt.Collect(p.Root, p.Spec.Packages, extra, map[string]string{"go": runtime.Version()})
+	tools := map[string]string{"go": runtime.Version()}
+	var r receipt.Receipt
+	if p.Pinned() {
+		r, err = receipt.CollectPinned(root, p.Spec.Module, p.Spec.Version, p.Spec.Packages, extra, tools)
+	} else {
+		r, err = receipt.Collect(p.Root, p.Spec.Packages, extra, tools)
+	}
 	if err != nil {
 		return generationReceipt{}, err
 	}

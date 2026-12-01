@@ -52,7 +52,7 @@ type evidence struct {
 // report. It does not block the run (ADR-0009).
 func loadEvidence(g globals) (evidence, []report.Finding, error) {
 	var ev evidence
-	p, err := project.Load(g.project)
+	p, err := loadProject(g)
 	if err != nil {
 		return ev, nil, err
 	}
@@ -91,7 +91,12 @@ func loadEvidence(g globals) (evidence, []report.Finding, error) {
 	if ev.receipt, err = readReceipt(filepath.Join(g.out, receiptsFile)); err != nil {
 		return ev, nil, err
 	}
+	// A pinned module's receipt lists the project documents, relative to
+	// the document directory (ADR-0014).
 	ev.receipt.Root = p.Root
+	if ev.receipt.Pinned() {
+		ev.receipt.Root = p.Dir
+	}
 	drift, err := receipt.Verify(ev.receipt.Receipt)
 	if err != nil {
 		return ev, nil, err

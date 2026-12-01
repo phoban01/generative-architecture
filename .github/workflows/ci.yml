@@ -37,6 +37,14 @@ jobs:
       # module cache, which starts empty on the runner. Fill it first.
       - name: Download the CronJob module dependencies
         run: cd testdata/external/cronjob && go mod download
+      # The pinned Cluster API Provider AWS module (testdata/external/capa)
+      # is read from the module cache at its declared version (ADR-0014).
+      # Fetch it and its own dependencies; its go.sum is complete, so the go
+      # command writes nothing into the read-only cache.
+      - name: Download the pinned CAPA module
+        run: |
+          go mod download sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1
+          cd "$(go env GOMODCACHE)/sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1" && go mod download
       - name: Test
         # -p 2 caps the packages under test at two at a time, as make test
         # does; a full parallel run needs more memory than a small machine has.

@@ -1,0 +1,770 @@
+apiVersion: architecture.local/v1alpha1
+kind: SupportReport
+metadata:
+  name: capa
+status:
+  included:
+    - kind: controller
+      construct: sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler
+      location:
+        file: controllers/awscluster_controller.go
+        line: 78
+    - kind: controller
+      construct: sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineReconciler
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 86
+    - kind: controller
+      construct: sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 67
+    - kind: controller
+      construct: sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSManagedClusterReconciler
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 46
+    - kind: controller
+      construct: sigs.k8s.io/cluster-api-provider-aws/v2/controllers.ROSAClusterReconciler
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 56
+  summarized: []
+  unsupported:
+    - kind: call
+      construct: log := logger.FromContext(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 143
+    - kind: call
+      construct: awsCluster.Default()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/api/v1beta2.AWSCluster.Default; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 160
+    - kind: call
+      construct: cluster, err := util.GetOwnerCluster(ctx, r.Client, awsCluster.ObjectMeta)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util.GetOwnerCluster; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 163
+    - kind: identifier
+      construct: cluster
+      reason: unbound local variable cluster
+      location:
+        file: controllers/awscluster_controller.go
+        line: 168
+    - kind: call
+      construct: log.Info("Cluster Controller has not yet set OwnerRef")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 169
+    - kind: call
+      construct: log = log.WithValues("cluster", klog.KObj(cluster))
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 173
+    - kind: identifier
+      construct: isPaused
+      reason: unbound local variable isPaused
+      location:
+        file: controllers/awscluster_controller.go
+        line: 175
+    - kind: call
+      construct: 'clusterScope, err := scope.NewClusterScope(scope.ClusterScopeParams{Client: r.Client, Logger: log, Cluster: cluster, AWSCluster: awsCluster, ControllerName: "awscluster", TagUnmanagedNetworkResources: r.TagUnmanagedNetworkResources, MaxWaitActiveUpdateDelete: r.MaxWaitActiveUpdateDelete})'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.NewClusterScope; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 180
+    - kind: call
+      construct: 'errors.Errorf("failed to create scope: %+v", err)'
+      reason: unsummarized call to github.com/pkg/errors.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 190
+    - kind: defer
+      construct: |-
+        defer func() {
+        	if err := clusterScope.Close(); err != nil && reterr == nil {
+        		reterr = err
+        	}
+        }()
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 194
+    - kind: expression
+      construct: awsCluster.DeletionTimestamp.IsZero()
+      reason: unsupported Go expression
+      location:
+        file: controllers/awscluster_controller.go
+        line: 201
+    - kind: return
+      construct: return r.reconcileDelete(ctx, clusterScope)
+      reason: unsupported return arity 1; expected 2
+      location:
+        file: controllers/awscluster_controller.go
+        line: 202
+    - kind: return
+      construct: return r.reconcileNormal(ctx, clusterScope)
+      reason: unsupported return arity 1; expected 2
+      location:
+        file: controllers/awscluster_controller.go
+        line: 206
+    - kind: watch-object
+      construct: logger.FromContext(ctx)
+      reason: expected a pointer to an unstructured object
+      location:
+        file: controllers/awscluster_controller.go
+        line: 406
+    - kind: preamble
+      construct: |-
+        if err != nil {
+        	return errors.Wrap(err, "error creating controller")
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awscluster_controller.go
+        line: 413
+    - kind: call
+      construct: log := logger.FromContext(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 165
+    - kind: call
+      construct: machine, err := util.GetOwnerMachine(ctx, r.Client, awsMachine.ObjectMeta)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util.GetOwnerMachine; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 178
+    - kind: identifier
+      construct: machine
+      reason: unbound local variable machine
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 182
+    - kind: call
+      construct: log.Info("Machine Controller has not yet set OwnerRef")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 183
+    - kind: call
+      construct: log = log.WithValues("machine", klog.KObj(machine))
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 187
+    - kind: call
+      construct: cluster, err := util.GetClusterFromMetadata(ctx, r.Client, machine.ObjectMeta)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util.GetClusterFromMetadata; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 190
+    - kind: call
+      construct: log.Info("Machine is missing cluster label or cluster does not exist")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 192
+    - kind: call
+      construct: log = log.WithValues("cluster", klog.KObj(cluster))
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 196
+    - kind: call
+      construct: infraCluster, err := r.getInfraCluster(ctx, log, cluster, awsMachine)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineReconciler.getInfraCluster; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 198
+    - kind: call
+      construct: 'errors.Errorf("error getting infra provider cluster or control plane object: %v", err)'
+      reason: unsummarized call to github.com/pkg/errors.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 200
+    - kind: identifier
+      construct: infraCluster
+      reason: unbound local variable infraCluster
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 202
+    - kind: call
+      construct: log.Info("AWSCluster or AWSManagedControlPlane is not ready yet")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 203
+    - kind: call
+      construct: infrav1.SetDefaults_AWSMachineSpec(&awsMachine.Spec)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/api/v1beta2.SetDefaults_AWSMachineSpec; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 207
+    - kind: identifier
+      construct: isPaused
+      reason: unbound local variable isPaused
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 209
+    - kind: call
+      construct: 'machineScope, err := scope.NewMachineScope(scope.MachineScopeParams{Client: r.Client, Cluster: cluster, Logger: log, Machine: machine, InfraCluster: infraCluster, AWSMachine: awsMachine})'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.NewMachineScope; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 214
+    - kind: call
+      construct: log.Error(err, "failed to create scope")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 223
+    - kind: defer
+      construct: |-
+        defer func() {
+        	if err := machineScope.Close(); err != nil && reterr == nil {
+        		reterr = err
+        	}
+        }()
+      reason: unsupported Go statement
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 228
+    - kind: switch
+      construct: |-
+        switch infraScope := infraCluster.(type) {
+        case *scope.ManagedControlPlaneScope:
+        	if !awsMachine.ObjectMeta.DeletionTimestamp.IsZero() {
+        		return r.reconcileDelete(ctx, machineScope, infraScope, infraScope, nil, nil)
+        	}
+        	return r.reconcileNormal(ctx, machineScope, infraScope, infraScope, nil, nil)
+        case *scope.ClusterScope:
+        	if !awsMachine.ObjectMeta.DeletionTimestamp.IsZero() {
+        		return r.reconcileDelete(ctx, machineScope, infraScope, infraScope, infraScope, infraScope)
+        	}
+        	return r.reconcileNormal(ctx, machineScope, infraScope, infraScope, infraScope, infraScope)
+        default:
+        	return ctrl.Result{}, errors.New("infraCluster has unknown type")
+        }
+      reason: unsupported Go statement
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 234
+    - kind: watch-object
+      construct: logger.FromContext(ctx)
+      reason: expected a pointer to an unstructured object
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 253
+    - kind: preamble
+      construct: |-
+        controller, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(&infrav1.AWSMachine{}).Watches(&clusterv1.Machine{}, handler.EnqueueRequestsFromMapFunc(util.MachineToInfrastructureMapFunc(infrav1.GroupVersion.WithKind(kindAWSMachine)))).Watches(&infrav1.AWSCluster{}, handler.EnqueueRequestsFromMapFunc(AWSClusterToAWSMachines)).WithEventFilter(predicates.ResourceHasFilterLabel(mgr.GetScheme(), log.GetLogger(), r.WatchFilterValue)).WithEventFilter(predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+        	oldAWSMachine, ok := e.ObjectOld.(*infrav1.AWSMachine)
+        	if !ok {
+        		return true
+        	}
+        	newAWSMachine, ok := e.ObjectNew.(*infrav1.AWSMachine)
+        	if !ok {
+        		return true
+        	}
+        	oldMachine := oldAWSMachine.DeepCopy()
+        	newMachine := newAWSMachine.DeepCopy()
+        	oldMachine.Status = infrav1.AWSMachineStatus{}
+        	newMachine.Status = infrav1.AWSMachineStatus{}
+        	oldMachine.ObjectMeta.ResourceVersion = ""
+        	newMachine.ObjectMeta.ResourceVersion = ""
+        	oldMachine.ObjectMeta.ManagedFields = nil
+        	newMachine.ObjectMeta.ManagedFields = nil
+        	return !cmp.Equal(oldMachine, newMachine)
+        }}).Build(r)
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 256
+    - kind: preamble
+      construct: |-
+        if err != nil {
+        	return err
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 302
+    - kind: preamble
+      construct: |-
+        if err := mgr.GetFieldIndexer().IndexField(ctx, &infrav1.AWSMachine{}, InstanceIDIndex, r.indexAWSMachineByInstanceID); err != nil {
+        	return errors.Wrap(err, "error setting index fields")
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 307
+    - kind: preamble
+      construct: requeueAWSMachinesForUnpausedCluster := r.requeueAWSMachinesForUnpausedCluster(log)
+      reason: unsupported setup preamble
+      location:
+        file: controllers/awsmachine_controller.go
+        line: 314
+    - kind: watch-object
+      construct: logger.FromContext(ctx)
+      reason: expected a pointer to an unstructured object
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 74
+    - kind: preamble
+      construct: |-
+        if _, err := mgr.GetRESTMapper().RESTMapping(schema.GroupKind{Group: controlplanev1.GroupVersion.Group, Kind: kindKubeadmControlPlane}, controlplanev1.GroupVersion.Version); err == nil {
+        	b = b.Watches(&controlplanev1.KubeadmControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.kubeadmControlPlaneToAWSMachineTemplate), builder.WithPredicates(resourceCreatedPredicate))
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 94
+    - kind: preamble
+      construct: _, err := b.Build(r)
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 102
+    - kind: preamble
+      construct: |-
+        if err != nil {
+        	return errors.Wrap(err, "failed setting up with a controller manager")
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 103
+    - kind: call
+      construct: log := logger.FromContext(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 119
+    - kind: assign
+      construct: instanceType := awsMachineTemplate.Spec.Template.Spec.InstanceType
+      reason: unsupported Go statement
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 131
+    - kind: identifier
+      construct: instanceType
+      reason: unbound local variable instanceType
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 132
+    - kind: field
+      construct: awsMachineTemplate.Status.Capacity
+      reason: unmapped field awsMachineTemplate.status.capacity
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 138
+    - kind: call
+      construct: cluster, err := util.GetOwnerCluster(ctx, r.Client, awsMachineTemplate.ObjectMeta)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util.GetOwnerCluster; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 144
+    - kind: identifier
+      construct: cluster
+      reason: unbound local variable cluster
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 148
+    - kind: identifier
+      construct: isPaused
+      reason: unbound local variable isPaused
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 153
+    - kind: call
+      construct: region, err := r.getRegion(ctx, cluster)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getRegion; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 158
+    - kind: identifier
+      construct: region
+      reason: unbound local variable region
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 162
+    - kind: call
+      construct: 'globalScope, err := scope.NewGlobalScope(scope.GlobalScopeParams{ControllerName: "awsmachinetemplate", Region: region})'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.NewGlobalScope; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 168
+    - kind: call
+      construct: 'record.Warnf(awsMachineTemplate, "AWSSessionFailed", "Failed to create AWS session for region %q: %v", region, err)'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/record.Warnf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 173
+    - kind: call
+      construct: ec2Client := ec2.NewFromConfig(globalScope.Session())
+      reason: unsummarized call to github.com/aws/aws-sdk-go-v2/service/ec2.NewFromConfig; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 178
+    - kind: call
+      construct: capacity, err := r.getInstanceTypeCapacity(ctx, ec2Client, instanceType)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getInstanceTypeCapacity; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 181
+    - kind: call
+      construct: 'record.Warnf(awsMachineTemplate, "CapacityQueryFailed", "Failed to query capacity for instance type %q: %v", instanceType, err)'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/record.Warnf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 183
+    - kind: call
+      construct: nodeInfo, err := r.getNodeInfo(ctx, ec2Client, awsMachineTemplate, instanceType)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getNodeInfo; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 188
+    - kind: call
+      construct: 'record.Warnf(awsMachineTemplate, "NodeInfoQueryFailed", "Failed to query node info for instance type %q: %v", instanceType, err)'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/record.Warnf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 190
+    - kind: call
+      construct: original := awsMachineTemplate.DeepCopy()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/api/v1beta2.AWSMachineTemplate.DeepCopy; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 195
+    - kind: identifier
+      construct: capacity
+      reason: unbound local variable capacity
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 196
+    - kind: field
+      construct: awsMachineTemplate.Status.Capacity
+      reason: unmapped field awsMachineTemplate.status.capacity
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 197
+    - kind: identifier
+      construct: nodeInfo
+      reason: unbound local variable nodeInfo
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 199
+    - kind: field
+      construct: awsMachineTemplate.Status.NodeInfo
+      reason: unmapped field awsMachineTemplate.status.nodeInfo
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 200
+    - kind: call
+      construct: errors.Wrap(err, "failed to update AWSMachineTemplate status")
+      reason: unsummarized call to github.com/pkg/errors.Wrap; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 203
+    - kind: call
+      construct: log.Info("Successfully populated capacity and nodeInfo", "instanceType", instanceType, "region", region, "capacity", capacity, "nodeInfo", nodeInfo)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmachinetemplate_controller.go
+        line: 206
+    - kind: call
+      construct: cluster, err := util.GetOwnerCluster(ctx, r.Client, awsManagedCluster.ObjectMeta)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util.GetOwnerCluster; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 72
+    - kind: identifier
+      construct: cluster
+      reason: unbound local variable cluster
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 76
+    - kind: assign
+      construct: 'controlPlaneRef := types.NamespacedName{Name: cluster.Spec.ControlPlaneRef.Name, Namespace: cluster.Namespace}'
+      reason: unsupported Go statement
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 84
+    - kind: call
+      construct: 'fmt.Errorf("failed to get control plane ref: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 90
+    - kind: identifier
+      construct: isPaused
+      reason: unbound local variable isPaused
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 93
+    - kind: call
+      construct: patchHelper, err := patch.NewHelper(awsManagedCluster, r.Client)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/patch.NewHelper; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 99
+    - kind: call
+      construct: 'fmt.Errorf("failed to init patch helper: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 101
+    - kind: field
+      construct: awsManagedCluster.Spec.ControlPlaneEndpoint
+      reason: unmapped field awsManagedCluster.spec.controlPlaneEndpoint
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 106
+    - kind: field
+      construct: awsManagedCluster.Status.FailureDomains
+      reason: unmapped field awsManagedCluster.status.failureDomains
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 107
+    - kind: call
+      construct: err := patchHelper.Patch(ctx, awsManagedCluster)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/patch.Helper.Patch; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 109
+    - kind: call
+      construct: 'fmt.Errorf("failed to patch AWSManagedCluster: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 110
+    - kind: watch-object
+      construct: logger.FromContext(ctx)
+      reason: expected a pointer to an unstructured object
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 119
+    - kind: preamble
+      construct: controller, err := ctrl.NewControllerManagedBy(mgr).WithOptions(options).For(awsManagedCluster).WithEventFilter(predicates.ResourceHasFilterLabel(mgr.GetScheme(), ctrl.LoggerFrom(ctx), r.WatchFilterValue)).WithEventFilter(predicates.ResourceIsNotExternallyManaged(mgr.GetScheme(), log.GetLogger())).Build(r)
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 123
+    - kind: preamble
+      construct: |-
+        if err != nil {
+        	return fmt.Errorf("error creating controller: %w", err)
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 129
+    - kind: preamble
+      construct: |-
+        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(util.ClusterToInfrastructureMapFunc(ctx, infrav1.GroupVersion.WithKind("AWSManagedCluster"), mgr.GetClient(), &infrav1.AWSManagedCluster{})), predicates.ClusterPausedTransitions(mgr.GetScheme(), log.GetLogger()))); err != nil {
+        	return fmt.Errorf("failed adding a watch for ready clusters: %w", err)
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 134
+    - kind: preamble
+      construct: |-
+        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &ekscontrolplanev1.AWSManagedControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.managedControlPlaneToManagedCluster(ctx, log)))); err != nil {
+        	return fmt.Errorf("failed adding watch on AWSManagedControlPlane: %w", err)
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 143
+    - kind: call
+      construct: log := logger.FromContext(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.FromContext; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 72
+    - kind: call
+      construct: log.Info("Reconciling ROSACluster")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 73
+    - kind: expression
+      construct: rosaCluster.DeletionTimestamp.IsZero()
+      reason: unsupported Go expression
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 85
+    - kind: call
+      construct: log.Info("Deleting ROSACluster.")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 86
+    - kind: call
+      construct: cluster, err := util.GetOwnerCluster(ctx, r.Client, rosaCluster.ObjectMeta)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util.GetOwnerCluster; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 91
+    - kind: identifier
+      construct: cluster
+      reason: unbound local variable cluster
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 96
+    - kind: call
+      construct: log.Info("Cluster Controller has not yet set OwnerRef")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 97
+    - kind: identifier
+      construct: isPaused
+      reason: unbound local variable isPaused
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 101
+    - kind: call
+      construct: log = log.WithValues("cluster", cluster.Name)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 105
+    - kind: assign
+      construct: 'controlPlaneRef := types.NamespacedName{Name: cluster.Spec.ControlPlaneRef.Name, Namespace: cluster.Namespace}'
+      reason: unsupported Go statement
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 108
+    - kind: call
+      construct: 'fmt.Errorf("failed to get control plane ref: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 114
+    - kind: call
+      construct: log = log.WithValues("controlPlane", controlPlaneRef.Name)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 117
+    - kind: call
+      construct: patchHelper, err := patch.NewHelper(rosaCluster, r.Client)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/patch.NewHelper; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 119
+    - kind: call
+      construct: 'fmt.Errorf("failed to init patch helper: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 121
+    - kind: field
+      construct: rosaCluster.Spec.ControlPlaneEndpoint
+      reason: unmapped field rosaCluster.spec.controlPlaneEndpoint
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 126
+    - kind: call
+      construct: err := patchHelper.Patch(ctx, rosaCluster)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/patch.Helper.Patch; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 128
+    - kind: call
+      construct: 'fmt.Errorf("failed to patch ROSACluster: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 129
+    - kind: call
+      construct: 'rosaScope, err := scope.NewROSAControlPlaneScope(scope.ROSAControlPlaneScopeParams{Client: r.Client, Cluster: cluster, ControlPlane: controlPlane, ControllerName: "", Logger: log})'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.NewROSAControlPlaneScope; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 132
+    - kind: call
+      construct: 'fmt.Errorf("failed to create rosa controlplane scope: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 140
+    - kind: call
+      construct: err = r.syncROSAClusterNodePools(ctx, controlPlane, rosaScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.ROSAClusterReconciler.syncROSAClusterNodePools; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 143
+    - kind: call
+      construct: 'fmt.Errorf("failed to sync ROSA cluster nodePools: %w", err)'
+      reason: unsummarized call to fmt.Errorf; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 145
+    - kind: call
+      construct: log.Info("Successfully reconciled ROSACluster")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 148
+    - kind: watch-object
+      construct: logger.FromContext(ctx)
+      reason: expected a pointer to an unstructured object
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 154
+    - kind: watch-object
+      construct: expinfrav1.ROSACluster{}
+      reason: unsupported watch object initializer
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 157
+    - kind: preamble
+      construct: |-
+        if err != nil {
+        	return fmt.Errorf("error creating controller: %w", err)
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 164
+    - kind: preamble
+      construct: |-
+        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(util.ClusterToInfrastructureMapFunc(ctx, infrav1.GroupVersion.WithKind(kindROSACluster), mgr.GetClient(), &expinfrav1.ROSACluster{})), predicates.ClusterPausedTransitions(mgr.GetScheme(), log.GetLogger()))); err != nil {
+        	return fmt.Errorf("failed adding a watch for ready clusters: %w", err)
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 169
+    - kind: preamble
+      construct: |-
+        if err = controller.Watch(source.Kind[client.Object](mgr.GetCache(), &rosacontrolplanev1.ROSAControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.rosaControlPlaneToManagedCluster(log)))); err != nil {
+        	return fmt.Errorf("failed adding watch on ROSAControlPlane: %w", err)
+        }
+      reason: unsupported setup preamble statement; only unstructured object declarations are supported
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 178
+  unresolved:
+    - kind: field
+      construct: awsManagedCluster.status.ready
+      reason: no abstraction selects this field
+      location:
+        file: controllers/awsmanagedcluster_controller.go
+        line: 105
+    - kind: field
+      construct: rosaCluster.status.ready
+      reason: no abstraction selects this field
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 125

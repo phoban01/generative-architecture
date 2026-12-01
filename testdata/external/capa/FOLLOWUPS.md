@@ -1,0 +1,32 @@
+# Follow-ups from the Cluster API Provider AWS pin
+
+`generated/support.yaml` is the support report of `arch extract` on the five
+reconcilers of the `controllers` package, with no abstraction. ADR-0014
+groups its findings into the gaps below and orders the increments that close
+them. Each gap names the requirement it belongs to. The state column is
+updated by the commit that changes it.
+
+| # | Gap | Requirement | State |
+| --- | --- | --- | --- |
+| 1 | `SetupWithManager(ctx, mgr, options)` and `WithOptions(options)` | ARCH-4 | Closed: discovery and the watch extractor accept the Cluster API shape. |
+| 2 | Setup preamble: logger and typed object locals, `Build(r)` then `controller.Watch(source.Kind(...))`, Cluster API predicates, map functions from `cluster-api/util` and receiver methods with arguments | ARCH-4 | Open |
+| 3 | CAPA's `pkg/logger` wrapper; `fmt.Errorf`, `errors.Errorf`, `Wrap`, `Wrapf` | ARCH-6 | Open |
+| 4 | `return r.reconcileNormal(...)` and `return r.reconcileDelete(...)`: receiver methods returning `(Result, error)` inline at the call | ARCH-6 | Open |
+| 5 | `switch` and type switches; `defer` of a closure calling `scope.Close()`; `obj.DeletionTimestamp.IsZero()` | ARCH-6 | Open |
+| 6 | Cluster API helpers: `util.GetOwnerCluster`, `GetOwnerMachine`, `GetClusterFromMetadata`, `patch.NewHelper`, `Helper.Patch`, `paused.EnsurePausedCondition`, scope constructors and `Close` | ARCH-7 | Open |
+| 7 | Finalizers (`controllerutil.AddFinalizer`, `RemoveFinalizer`, `ContainsFinalizer`) and conditions (`MarkTrue`, `MarkFalse`, `Get`) as abstraction fields | ARCH-12 | Open |
+| 8 | A `types.NamespacedName` built from a reference field, then `r.Get` | ARCH-3, ARCH-12 | Open |
+| 9 | Struct-valued field copies (`spec.controlPlaneEndpoint`, `status.failureDomains`) need an opaque value domain | ARCH-12 | Open |
+| 10 | AWS service interfaces as external effects with declared outcomes; `feature.Gates.Enabled`; `net.DefaultResolver.LookupIPAddr`; `ec2.NewFromConfig` | ARCH-13 | Open |
+| 11 | Defaulting (`Default()`, `SetDefaults_AWSMachineSpec`), events (`record.Warnf`), `DeepCopy` through `pure` and `outside` declarations | ARCH-6 | Open: to confirm with the first abstraction |
+| 12 | Error aggregation: `allErrs = append(allErrs, ...)` then `len(allErrs) > 0` | ARCH-6 | Open |
+
+## What worked
+
+- The module is read from the module cache at its pinned version. No file
+  was copied and no `go.mod` was written. The extractor's locations are
+  relative to the module root, as for a checked-out module.
+- Discovery finds the five reconcilers by type, with their injection, and
+  reads every `Reconcile` to the end: 108 unsupported and 2 unresolved
+  constructs in one run.
+- The CRDs load from two modules through `<module>@<version>/<path>`.

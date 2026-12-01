@@ -1,0 +1,45 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: capa
+spec:
+  module: sigs.k8s.io/cluster-api-provider-aws/v2
+  # The module is pinned by version and read from the Go module cache; no
+  # upstream file is copied (ADR-0014). PIN.md records the pin.
+  version: v2.13.1
+  packages:
+    - ./controllers
+  catalog:
+    # CRDs come from the pinned module and from Cluster API at the version
+    # the module requires, by <module>@<version>/<path>.
+    crds:
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_eksconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_eksconfigtemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_nodeadmconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_nodeadmconfigtemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_awsmanagedcontrolplanes.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_awsmanagedcontrolplanetemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_rosacontrolplanes.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclustercontrolleridentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusterroleidentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusterstaticidentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclustertemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsfargateprofiles.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachines.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachinetemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedclustertemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedmachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosamachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosanetworks.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaocmroleconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaroleconfigs.yaml
+      - sigs.k8s.io/cluster-api@v1.13.4/config/crd/bases/cluster.x-k8s.io_clusters.yaml
+      - sigs.k8s.io/cluster-api@v1.13.4/config/crd/bases/cluster.x-k8s.io_machines.yaml
+  constraints:
+    - constraints.yaml
+  runtime:
+    profile: controller-runtime

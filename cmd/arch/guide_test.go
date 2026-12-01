@@ -297,7 +297,13 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 		}
 	}
 
-	// Section 1: the copy matches the pin and builds from the cache.
+	// Section 1, module-version pin: the two commands fill the module cache.
+	// This walk reads the cache only; TestExternalCAPAPinned checks the
+	// pinned module.
+	w.skip("go mod download sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1", "fills the module cache; TestExternalCAPAPinned checks the pinned module")
+	w.skip(`cd "$(go env GOMODCACHE)/sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1" && go mod download`, "fills the module cache; TestExternalCAPAPinned checks the pinned module")
+
+	// Section 1, copied files: the copy matches the pin and builds from the cache.
 	const sumCheck = "sha256sum -c upstream.sha256"
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		w.skip(sumCheck, "sha256sum not on PATH; TestExternalCronJobPinned checks the hashes")
