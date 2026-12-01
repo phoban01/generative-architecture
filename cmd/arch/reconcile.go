@@ -449,6 +449,12 @@ func (x *extraction) key(arg ast.Expr, r abstraction.Resource) (string, error) {
 	if lit, ok := ast.Unparen(arg).(*ast.CompositeLit); ok {
 		return x.keyLiteral(lit, r)
 	}
+	if id, ok := ast.Unparen(arg).(*ast.Ident); ok {
+		// A key local built once from a literal resolves as the literal.
+		if lit, ok := goflow.KeyLiteral(x.info, x.body, id); ok {
+			return x.keyLiteral(lit, r)
+		}
+	}
 	sel, ok := ast.Unparen(arg).(*ast.SelectorExpr)
 	if !ok {
 		return "", fmt.Errorf("object key must be a field selection or a client.ObjectKey literal, got %s", goflow.Code(arg))

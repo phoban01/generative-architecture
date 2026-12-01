@@ -43,6 +43,10 @@ func (e *extractor) typedStatement(s ast.Stmt, next int) (int, bool, error) {
 		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
 			return 0, false, nil
 		}
+		if x.Tok == token.DEFINE && e.keyLocal(x.Lhs[0], x.Rhs[0]) {
+			// A key built once from a literal is read where it is used.
+			return next, true, nil
+		}
 		if x.Tok == token.DEFINE && e.zeroObject(x.Lhs[0], x.Rhs[0]) {
 			// Allocating a zero-valued object has no model effect. Its
 			// fields enter the model only through summarized calls and

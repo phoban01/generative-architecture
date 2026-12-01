@@ -748,12 +748,6 @@ status:
       location:
         file: controllers/awsmanagedcluster_controller.go
         line: 76
-    - kind: assign
-      construct: 'controlPlaneRef := types.NamespacedName{Name: cluster.Spec.ControlPlaneRef.Name, Namespace: cluster.Namespace}'
-      reason: unsupported Go statement
-      location:
-        file: controllers/awsmanagedcluster_controller.go
-        line: 84
     - kind: identifier
       construct: isPaused
       reason: unbound local variable isPaused
@@ -844,12 +838,6 @@ status:
       location:
         file: controllers/rosacluster_controller.go
         line: 105
-    - kind: assign
-      construct: 'controlPlaneRef := types.NamespacedName{Name: cluster.Spec.ControlPlaneRef.Name, Namespace: cluster.Namespace}'
-      reason: unsupported Go statement
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 108
     - kind: call
       construct: log = log.WithValues("controlPlane", controlPlaneRef.Name)
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.WithValues; declare it as a client operation or an external effect

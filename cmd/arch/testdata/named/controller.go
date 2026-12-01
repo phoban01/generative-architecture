@@ -1,5 +1,6 @@
 // Package named is a fixture for arch generate: a reconciler that reads a
-// second object by a key literal built from the first object's name.
+// second object by a key literal, bound once to a local, built from the
+// first object's name.
 package named
 
 import (
@@ -23,7 +24,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Result{}, err
 	}
 	ns := &corev1.Namespace{}
-	err := r.Client.Get(ctx, client.ObjectKey{Name: cm.Name}, ns)
+	key := client.ObjectKey{Name: cm.Name}
+	err := r.Client.Get(ctx, key, ns)
 	if apierrors.IsNotFound(err) {
 		ns.Name = cm.Name
 		return reconcile.Result{}, r.Client.Create(ctx, ns)

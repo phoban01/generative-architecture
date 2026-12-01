@@ -503,8 +503,8 @@ func TestGenerateStatusUpdate(t *testing.T) {
 	}
 }
 
-// A read keyed by a client.ObjectKey literal built from another object's
-// name addresses the object with that name.
+// A read keyed by a client.ObjectKey literal bound once to a local and
+// built from another object's name addresses the object with that name.
 func TestGenerateResolvesObjectKeyLiteral(t *testing.T) {
 	out, err := generateTo(t, "testdata/named/project.yaml")
 	if err != nil {

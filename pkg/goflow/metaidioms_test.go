@@ -1,6 +1,7 @@
 package goflow
 
 import (
+	"go/ast"
 	"strings"
 	"testing"
 
@@ -92,4 +93,41 @@ func contains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// A key local built once from a types.NamespacedName literal adds no node;
+// the read that uses it resolves the literal.
+func TestKeyLocalAddsNoNode(t *testing.T) {
+	opts := helperOptions()
+	opts.Call = func(c Callee, call *ast.CallExpr, convert Convert) (Node, bool, error) {
+		if c.Method == "fetch" {
+			return Node{Kind: "get", Effect: "fetch"}, true, nil
+		}
+		return Node{}, false, nil
+	}
+	l := loadFixture(t, kubeFixtures, "Reconciler", "KeyLocal")
+	p, err := ExtractTyped(l, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(p); got != "get,return" {
+		t.Fatalf("nodes %s, want the read and the return", got)
+	}
+	var found bool
+	ast.Inspect(l.Func.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 3 {
+			return true
+		}
+		id, ok := call.Args[1].(*ast.Ident)
+		if !ok {
+			return true
+		}
+		lit, ok := KeyLiteral(l.Package.TypesInfo, l.Func.Body, id)
+		found = ok && lit != nil && len(lit.Elts) == 2
+		return false
+	})
+	if !found {
+		t.Fatal("the key literal was not found from its use")
+	}
 }
