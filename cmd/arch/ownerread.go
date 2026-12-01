@@ -142,3 +142,21 @@ func (x *extraction) ownerRead(c goflow.Callee, call *ast.CallExpr, e clientEffe
 	n.Bindings["$hasOwner"] = o.present
 	return n, nil
 }
+
+// declaredWrite summarizes a call whose effect declaration names the object
+// local it writes, such as a scope's Close patching the object the scope
+// holds: the write addresses the object that local was read from.
+func (x *extraction) declaredWrite(c goflow.Callee, e clientEffect) (goflow.Node, error) {
+	r, ok := x.locals[e.Object]
+	if !ok {
+		return goflow.Node{}, fmt.Errorf("%s: declared object %s is not an abstracted object local", c, e.Object)
+	}
+	if e.Operation == ir.OpGet || e.Operation == ir.OpList {
+		return goflow.Node{}, fmt.Errorf("%s: object names the local a write addresses; %s is a read", c, e.Operation)
+	}
+	object, err := x.readInto(e.Object)
+	if err != nil {
+		return goflow.Node{}, err
+	}
+	return x.bindings(c, e, r, object, e.Object)
+}

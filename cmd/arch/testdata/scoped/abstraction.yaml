@@ -1,0 +1,21 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: scoped
+spec:
+  resources:
+    - gvk: {group: "", version: v1, kind: ConfigMap}
+      objects:
+        - {id: source, namespace: demo, name: acme}
+      fields:
+        - {path: [metadata, labels, owned], name: owned, type: string}
+      valueDomains:
+        owned: ['""', '"true"']
+      identity:
+        - [metadata, name]
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  excludes:
+    - delete
+    - list

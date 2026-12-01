@@ -40,6 +40,9 @@ var versionPath = []string{"metadata", "resourceVersion"}
 type clientEffect struct {
 	Kind                           string
 	Effect, Operation, Consistency string
+	// Object names the Go local a write addresses when no argument does
+	// (ADR-0015).
+	Object string
 }
 
 // operations maps a client method name to its operation key in the summary
@@ -79,6 +82,22 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 			out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: e.Shape, Consistency: consistency})
 			continue
 		}
+		if e.Object != "" {
+			// A write on a declared object names no client method; the
+			// declaration says what it does (ADR-0015).
+			switch e.Operation {
+			case ir.OpUpdate, ir.OpCreate, ir.OpDelete, ir.OpPatch:
+			default:
+				return nil, fmt.Errorf("controller %s: %s: an effect with object needs operation update, create, delete or patch, got %q", decl.Name, e.Call, e.Operation)
+			}
+			consistency := e.Consistency
+			if consistency == "" {
+				consistency = ir.ConsistencyDirect
+			}
+			callee := goflow.Callee{Package: pkg, Receiver: receiver, Method: method}
+			out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: e.Operation, Consistency: consistency, Object: e.Object})
+			continue
+		}
 		op, ok := operations[method]
 		if !ok {
 			return nil, fmt.Errorf("controller %s: %s: method %s is not supported; supported methods are Get, List, Update, Create, Delete, Status().Update and Status().Patch", decl.Name, e.Call, method)
@@ -100,7 +119,7 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 			}
 		}
 		callee := goflow.Callee{Package: pkg, Receiver: receiver, Method: method}
-		out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: op, Consistency: consistency})
+		out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: op, Consistency: consistency, Object: e.Object})
 	}
 	return out, nil
 }
@@ -269,6 +288,7 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 			}
 		}
 	}
+	opts.Aliases = decl.Aliases
 	opts.Call = x.call
 	opts.ElementCall = x.elementCall
 	opts.Field = x.field
@@ -367,12 +387,18 @@ func (x *extraction) call(c goflow.Callee, call *ast.CallExpr, _ goflow.Convert)
 	if !ok {
 		return goflow.Node{}, false, nil
 	}
-	if len(call.Args) < 2 {
-		return goflow.Node{}, false, fmt.Errorf("%s: unexpected arity", c)
+	if declared[0].Object != "" {
+		// A write on a declared object, such as a scope's Close patching
+		// the object it holds (ADR-0015).
+		n, err := x.declaredWrite(c, declared[0])
+		return n, err == nil, err
 	}
 	if declared[0].Operation == shapeOwnerRead {
 		n, err := x.ownerRead(c, call, declared[0])
 		return n, err == nil, err
+	}
+	if len(call.Args) < 2 {
+		return goflow.Node{}, false, fmt.Errorf("%s: unexpected arity", c)
 	}
 	// Get(ctx, key, obj, opts...) takes the object third; List, Create,
 	// Update, Delete and Patch take it second, options following.
@@ -459,6 +485,10 @@ func hasObject(r abstraction.Resource, id string) bool {
 func (x *extraction) local(arg ast.Expr) (string, abstraction.Resource, error) {
 	if u, ok := ast.Unparen(arg).(*ast.UnaryExpr); ok {
 		arg = u.X
+	}
+	if name, aliased := x.decl.Aliases[goflow.Code(ast.Unparen(arg))]; aliased {
+		// An aliased selection names the object local it holds.
+		arg = &ast.Ident{Name: name}
 	}
 	id, ok := ast.Unparen(arg).(*ast.Ident)
 	if !ok {

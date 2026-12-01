@@ -57,6 +57,11 @@ type Controller struct {
 	// as a project's logger wrapper. Every call into them is dropped as a
 	// logging call, and a local of a type they declare is a logger local.
 	Logging []string `yaml:"logging,omitempty"`
+	// Aliases maps a selection on a Go local, as gofmt prints it, to the
+	// object local it holds: a scope's clusterScope.AWSCluster is the
+	// awsCluster local (ADR-0015). Field reads, writes and calls through
+	// the selection lower as if they named the local.
+	Aliases map[string]string `yaml:"aliases,omitempty"`
 	// Outside lists the statements the model does not read, by their text
 	// as gofmt prints it, with the model expressions their result locals
 	// lower to (ADR-0013).
@@ -81,8 +86,11 @@ type ClientEffect struct {
 	// util.GetOwnerCluster, whose result is that object or nil.
 	Shape string `yaml:"shape,omitempty"`
 	// Object names the Go local a write addresses when no argument does,
-	// such as the object a scope's Close patches.
-	Object string `yaml:"object,omitempty"`
+	// such as the object a scope's Close patches. Such a call names no
+	// client method, so Operation says what it does: update, create,
+	// delete or patch.
+	Object    string `yaml:"object,omitempty"`
+	Operation string `yaml:"operation,omitempty"`
 }
 
 // Shapes are the helper shapes an effect may declare.
@@ -168,6 +176,11 @@ func (s Spec) validateModel() error {
 		for local, name := range c.Locals {
 			if !strings.Contains(local, ".") || !identifier.MatchString(name) {
 				return fmt.Errorf("%s: local %q must be <go local>.<json path> and map to an identifier, got %q", at, local, name)
+			}
+		}
+		for selection, local := range c.Aliases {
+			if !strings.Contains(selection, ".") || !identifier.MatchString(local) {
+				return fmt.Errorf("%s: alias %q must be <go local>.<Field> and map to an identifier, got %q", at, selection, local)
 			}
 		}
 		for expression, local := range c.Choices {

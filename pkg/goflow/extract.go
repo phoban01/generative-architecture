@@ -127,7 +127,12 @@ type Options struct {
 	// NilLocal gives the expression that says an object local a helper
 	// read bound is present, so local == nil lowers to its negation.
 	NilLocal func(local string) (expr.Expression, bool)
-	Call     func(Callee, *ast.CallExpr, Convert) (Node, bool, error)
+	// Aliases maps a selection on a local, as gofmt prints it, to the
+	// object local it holds, such as a scope's clusterScope.AWSCluster to
+	// awsCluster (ADR-0015). A field path through the selection, and the
+	// selection as an object argument, lower as if they named the local.
+	Aliases map[string]string
+	Call    func(Callee, *ast.CallExpr, Convert) (Node, bool, error)
 	// ElementCall summarizes a call whose object is the loop element root
 	// for one of its identities, id (see FanOut).
 	ElementCall func(c Callee, call *ast.CallExpr, root, id string, convert Convert) (Node, bool, error)

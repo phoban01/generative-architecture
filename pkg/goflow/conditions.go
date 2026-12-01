@@ -48,17 +48,13 @@ func (e *extractor) conditionField(call *ast.CallExpr, c Callee) (expr.Expressio
 	if !ok {
 		return "", e.diagnose(call.Args[1], "condition", "the condition type must be a constant string")
 	}
-	obj := ast.Unparen(call.Args[0])
-	if u, ok := obj.(*ast.UnaryExpr); ok && u.Op == token.AND {
-		obj = ast.Unparen(u.X)
-	}
-	root, ok := obj.(*ast.Ident)
+	root, ok := e.objectName(call.Args[0])
 	if !ok {
 		return "", e.diagnose(call.Args[0], "condition", "the object must be a local")
 	}
-	field, ok := e.opts.Field(root.Name, []string{"status", "conditions", key})
+	field, ok := e.opts.Field(root, []string{"status", "conditions", key})
 	if !ok {
-		return "", e.diagnose(call, "field", fmt.Sprintf("unmapped field %s.status.conditions.%s", root.Name, key))
+		return "", e.diagnose(call, "field", fmt.Sprintf("unmapped field %s.status.conditions.%s", root, key))
 	}
 	return field, nil
 }

@@ -114,12 +114,13 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
 		opts.Bindings, opts.Pure, opts.Outside, opts.Logging = bindings, pure, outside, declaredLogging(*decl)
+		opts.Aliases = decl.Aliases
 		effects, err := clientEffects(*decl)
 		if err != nil {
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
 		for callee, declared := range effects {
-			if declared[0].Operation == shapeOwnerRead {
+			if declared[0].Operation == shapeOwnerRead || declared[0].Object != "" {
 				inv.shapes[callee] = declared[0]
 			}
 		}

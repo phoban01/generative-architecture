@@ -302,6 +302,13 @@ spec:
   `obj` names. The abstraction selects `metadata.ownerReferences.name` on
   `obj`'s resource with one value, the owner's name, and declares the
   owner object. `owner == nil` reads whether that reference is set.
+- `aliases` maps a selection on a Go local, as `gofmt` prints it, to the
+  object local it holds: `clusterScope.AWSCluster: awsCluster` makes field
+  reads, writes and calls through the scope read as the local (ADR-0015).
+  The scope's constructor is an `outside` statement with a `false` error.
+- `object` and `operation` on an effect declare a write whose object is
+  no argument, such as a scope's `Close`: `object` names the Go local it
+  writes and `operation` is `update`, `create`, `delete` or `patch`.
 - `objectKeys` and `locals` map Go key fields and object locals to
   abstraction objects and locals. A Go local of basic type with the name
   of a declared abstraction local is that local: a counter of type `int`,

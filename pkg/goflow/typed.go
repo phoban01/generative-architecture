@@ -215,9 +215,16 @@ func (e *extractor) selector(x *ast.SelectorExpr) (expr.Expression, bool, error)
 func (e *extractor) fieldPath(x *ast.SelectorExpr) (string, []string, error) {
 	var hops []*ast.SelectorExpr
 	var n ast.Expr = x
+	alias := ""
 	for {
 		s, ok := ast.Unparen(n).(*ast.SelectorExpr)
 		if !ok {
+			break
+		}
+		// An aliased selection, such as a scope's clusterScope.AWSCluster,
+		// is the object local it holds (ADR-0015).
+		if local, ok := e.opts.Aliases[Code(s)]; ok {
+			alias = local
 			break
 		}
 		sel, ok := e.info.Selections[s]
@@ -227,13 +234,6 @@ func (e *extractor) fieldPath(x *ast.SelectorExpr) (string, []string, error) {
 		hops = append(hops, s)
 		n = s.X
 	}
-	root, ok := ast.Unparen(n).(*ast.Ident)
-	if !ok {
-		return "", nil, e.diagnose(n, "field", "field selection must be rooted at an identifier")
-	}
-	if _, ok := e.info.Uses[root].(*types.Var); !ok {
-		return "", nil, e.diagnose(root, "field", "field selection must be rooted at a variable")
-	}
 	var path []string
 	for i := len(hops) - 1; i >= 0; i-- {
 		segment, err := jsonPath(e.info.Selections[hops[i]])
@@ -241,6 +241,16 @@ func (e *extractor) fieldPath(x *ast.SelectorExpr) (string, []string, error) {
 			return "", nil, e.diagnose(hops[i], "field", err.Error())
 		}
 		path = append(path, segment...)
+	}
+	if alias != "" {
+		return alias, path, nil
+	}
+	root, ok := ast.Unparen(n).(*ast.Ident)
+	if !ok {
+		return "", nil, e.diagnose(n, "field", "field selection must be rooted at an identifier")
+	}
+	if _, ok := e.info.Uses[root].(*types.Var); !ok {
+		return "", nil, e.diagnose(root, "field", "field selection must be rooted at a variable")
 	}
 	if bound, ok := e.boundRoot(root); ok {
 		return bound, path, nil
@@ -396,11 +406,23 @@ func aliasOf(obj types.Object) (Callee, bool) {
 // obj.Spec.Name, to the variable's name and the JSON path of the selection
 // (see jsonPath). It reports an error for any other expression.
 func FieldPath(info *types.Info, x ast.Expr) (root string, path []string, err error) {
+	return FieldPathWith(info, nil, x)
+}
+
+// FieldPathWith is FieldPath with aliases (see Options.Aliases): a selection
+// the map names is the object local it holds, so the path continues from
+// that local.
+func FieldPathWith(info *types.Info, aliases map[string]string, x ast.Expr) (root string, path []string, err error) {
 	var hops []*ast.SelectorExpr
 	n := x
+	alias := ""
 	for {
 		s, ok := ast.Unparen(n).(*ast.SelectorExpr)
 		if !ok {
+			break
+		}
+		if local, ok := aliases[Code(s)]; ok {
+			alias = local
 			break
 		}
 		sel, ok := info.Selections[s]
@@ -410,19 +432,22 @@ func FieldPath(info *types.Info, x ast.Expr) (root string, path []string, err er
 		hops = append(hops, s)
 		n = s.X
 	}
-	id, ok := ast.Unparen(n).(*ast.Ident)
-	if !ok {
-		return "", nil, fmt.Errorf("%s is not rooted at a variable", Code(x))
-	}
-	if _, ok := info.Uses[id].(*types.Var); !ok {
-		return "", nil, fmt.Errorf("%s is not rooted at a variable", Code(x))
-	}
 	for i := len(hops) - 1; i >= 0; i-- {
 		segment, err := jsonPath(info.Selections[hops[i]])
 		if err != nil {
 			return "", nil, err
 		}
 		path = append(path, segment...)
+	}
+	if alias != "" {
+		return alias, path, nil
+	}
+	id, ok := ast.Unparen(n).(*ast.Ident)
+	if !ok {
+		return "", nil, fmt.Errorf("%s is not rooted at a variable", Code(x))
+	}
+	if _, ok := info.Uses[id].(*types.Var); !ok {
+		return "", nil, fmt.Errorf("%s is not rooted at a variable", Code(x))
 	}
 	return id.Name, path, nil
 }

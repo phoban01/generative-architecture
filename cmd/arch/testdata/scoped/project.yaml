@@ -1,0 +1,43 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: scoped
+spec:
+  # A reconciler that reads and writes its ConfigMap through a scope and
+  # writes it back when the scope closes (ADR-0015).
+  module: github.com/phoban01/generative-architecture
+  packages:
+    - ./cmd/arch/testdata/scoped
+  catalog:
+    discovery:
+      - discovery.json
+  abstraction: abstraction.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  controllers:
+    - receiver: Reconciler
+      name: scoped
+      workers: 1
+      retryTicks: 2
+      key: source
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          effect: readConfigMap
+        # Close writes the ConfigMap the scope holds; no argument names it.
+        - call: github.com/phoban01/generative-architecture/cmd/arch/testdata/scoped.Scope.Close
+          effect: closeScope
+          operation: update
+          object: cm
+      # The scope holds the ConfigMap local.
+      aliases:
+        scope.CM: cm
+      # Building the scope writes nothing and never fails.
+      outside:
+        - statement: scope, err := NewScope(r.Client, cm)
+          results: {err: "false"}
+  initial:
+    source: '""'

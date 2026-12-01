@@ -78,17 +78,13 @@ func (e *extractor) finalizerCall(call *ast.CallExpr) (finalizerUse, bool, error
 	if !ok {
 		return finalizerUse{}, true, e.diagnose(call.Args[1], "finalizer", "the finalizer must be a constant string")
 	}
-	obj := ast.Unparen(call.Args[0])
-	if u, ok := obj.(*ast.UnaryExpr); ok && u.Op == token.AND {
-		obj = ast.Unparen(u.X)
-	}
-	root, ok := obj.(*ast.Ident)
+	root, ok := e.objectName(call.Args[0])
 	if !ok {
 		return finalizerUse{}, true, e.diagnose(call.Args[0], "finalizer", "the object must be a local")
 	}
-	field, ok := e.opts.Field(root.Name, []string{"metadata", "finalizers", key})
+	field, ok := e.opts.Field(root, []string{"metadata", "finalizers", key})
 	if !ok {
-		return finalizerUse{}, true, e.diagnose(call, "field", fmt.Sprintf("unmapped field %s.metadata.finalizers.%s", root.Name, key))
+		return finalizerUse{}, true, e.diagnose(call, "field", fmt.Sprintf("unmapped field %s.metadata.finalizers.%s", root, key))
 	}
 	return finalizerUse{op: c.Method, field: field}, true, nil
 }

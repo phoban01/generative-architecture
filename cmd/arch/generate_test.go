@@ -901,3 +901,25 @@ func TestGenerateOwnerRead(t *testing.T) {
 		t.Fatalf("the update of the owner is missing: %v", slices.Sorted(maps.Keys(guards)))
 	}
 }
+
+// A scope's selection declared as an alias reads and writes the local it
+// holds, and a call whose effect names the object it writes, scope.Close,
+// is a write of that object (ADR-0015).
+func TestGenerateScopeAliasesAndDeclaredWrite(t *testing.T) {
+	out, err := generateTo(t, "testdata/scoped/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec model.Spec
+	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]model.Action{}
+	for _, a := range spec.Actions {
+		actions[a.Name] = a
+	}
+	ok, found := actions["closeScope_ok"]
+	if !found || ok.Updates["ConfigMap_source_owned"] != "cm_owned" {
+		t.Fatalf("closeScope_ok %+v in %v", ok, slices.Sorted(maps.Keys(actions)))
+	}
+}

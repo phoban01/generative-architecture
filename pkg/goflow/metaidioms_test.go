@@ -167,3 +167,34 @@ func TestConditionsAreKeyedFields(t *testing.T) {
 		t.Fatalf("got %v, want an unmapped condition field", err)
 	}
 }
+
+// An aliased selection, s.CM, is the object local it holds: field reads and
+// finalizer calls through it lower on that local (ADR-0015).
+func TestAliasedSelectionIsTheLocal(t *testing.T) {
+	fields := map[string]expr.Symbol{
+		"cm.metadata.name": {Type: "string", Quint: "cm_name"},
+		"cm.metadata.finalizers.demo.example/finalizer": {Type: "bool", Quint: "cm_finalizer"},
+	}
+	opts := ownerOptions(fields)
+	opts.Call = helperOptions().Call
+	if _, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Scoped"), opts); err == nil {
+		t.Fatal("a selection through an undeclared scope was accepted")
+	}
+	opts.Aliases = map[string]string{"s.CM": "cm"}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Scoped"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var branches, assigns []string
+	for _, n := range p.Nodes {
+		switch n.Kind {
+		case "branch":
+			branches = append(branches, string(n.Expression))
+		case "assign":
+			assigns = append(assigns, string(n.Updates["cm_finalizer"]))
+		}
+	}
+	if !contains(branches, `(cm_name == "")`) || !contains(assigns, "true") {
+		t.Fatalf("branches %v assigns %v", branches, assigns)
+	}
+}
