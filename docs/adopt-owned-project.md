@@ -203,7 +203,9 @@ For each resource, declare:
   `metadata.labels` may be any string, and such a field needs a `name`.
   A finalizer selects the same way: `[metadata, finalizers, <finalizer>]`
   with type `bool` and a `name` is the membership of that finalizer, which
-  the `controllerutil` finalizer calls read and write. A `[]error` local
+  the `controllerutil` finalizer calls read and write, and a condition as
+  `[status, conditions, <type>]`: true when its status is `True`, read and
+  written by the Cluster API condition helpers (ADR-0015). A `[]error` local
   that collects errors is declared as a `bool` local: whether any error
   was appended.
 - `valueDomains`: the values each field may take, as model literals.

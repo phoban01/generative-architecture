@@ -265,6 +265,9 @@ func (e *extractor) translate(n ast.Expr) (expr.Expression, error) {
 			if v, ok, err := e.metaIdiom(x); ok || err != nil {
 				return v, err
 			}
+			if v, ok, err := e.conditionRead(x); ok || err != nil {
+				return v, err
+			}
 		}
 	case *ast.StarExpr:
 		if e.info != nil {
@@ -285,6 +288,9 @@ func (e *extractor) translate(n ast.Expr) (expr.Expression, error) {
 		if e.info != nil {
 			// len(errs) > 0 on an error accumulator is the accumulator.
 			if v, ok, err := e.errorListTest(x); ok || err != nil {
+				return v, err
+			}
+			if v, ok, err := e.conditionNilTest(x); ok || err != nil {
 				return v, err
 			}
 		}
@@ -444,6 +450,9 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 			return id, err
 		}
 		if id, ok, err := e.finalizerStatement(s, next); ok || err != nil {
+			return id, err
+		}
+		if id, ok, err := e.conditionStatement(s, next); ok || err != nil {
 			return id, err
 		}
 		if id, ok, err := e.errorListStatement(s, next); ok || err != nil {

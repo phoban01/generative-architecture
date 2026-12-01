@@ -244,3 +244,12 @@ func TestFinalizerIsAKeyedField(t *testing.T) {
 		t.Fatal("a keyed finalizer field needs a name")
 	}
 }
+
+// A condition is selected as a keyed bool field under status.conditions
+// (ADR-0015).
+func TestConditionIsAKeyedField(t *testing.T) {
+	key, err := validField(Field{Path: []string{"status", "conditions", "Ready"}, Name: "ready", Type: TypeBool})
+	if err != nil || key != "ready" {
+		t.Fatalf("key %q, err %v", key, err)
+	}
+}

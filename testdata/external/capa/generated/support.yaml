@@ -378,9 +378,9 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 356
-    - kind: call
+    - kind: field
       construct: v1beta1conditions.MarkFalse(awsCluster, infrav1.ClusterSecurityGroupsReadyCondition, infrav1.ClusterSecurityGroupReconciliationFailedReason, infrautilconditions.ErrorConditionAfterInit(clusterScope.ClusterObj()), "%s", err.Error())
-      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkFalse; declare it as a client operation or an external effect
+      reason: unmapped field awsCluster.status.conditions.ClusterSecurityGroupsReady
       location:
         file: controllers/awscluster_controller.go
         line: 357
@@ -390,9 +390,9 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 361
-    - kind: call
+    - kind: field
       construct: v1beta1conditions.MarkFalse(awsCluster, infrav1.BastionHostReadyCondition, infrav1.BastionHostFailedReason, infrautilconditions.ErrorConditionAfterInit(clusterScope.ClusterObj()), "%s", err.Error())
-      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkFalse; declare it as a client operation or an external effect
+      reason: unmapped field awsCluster.status.conditions.BastionHostReady
       location:
         file: controllers/awscluster_controller.go
         line: 362
@@ -438,15 +438,15 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 381
-    - kind: call
+    - kind: field
       construct: v1beta1conditions.MarkFalse(awsCluster, infrav1.S3BucketReadyCondition, infrav1.S3BucketFailedReason, clusterv1beta1.ConditionSeverityError, "%s", err.Error())
-      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkFalse; declare it as a client operation or an external effect
+      reason: unmapped field awsCluster.status.conditions.S3BucketCreated
       location:
         file: controllers/awscluster_controller.go
         line: 382
-    - kind: call
+    - kind: field
       construct: v1beta1conditions.MarkTrue(awsCluster, infrav1.S3BucketReadyCondition)
-      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkTrue; declare it as a client operation or an external effect
+      reason: unmapped field awsCluster.status.conditions.S3BucketCreated
       location:
         file: controllers/awscluster_controller.go
         line: 385

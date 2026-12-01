@@ -131,3 +131,39 @@ func TestKeyLocalAddsNoNode(t *testing.T) {
 		t.Fatal("the key literal was not found from its use")
 	}
 }
+
+// A condition is the keyed bool field status.conditions.<Type>: the setters
+// assign it, IsTrue reads it, and Get compared with nil reads its negation.
+// The reason, severity and message arguments are not read.
+func TestConditionsAreKeyedFields(t *testing.T) {
+	fields := map[string]expr.Symbol{"cm.status.conditions.Ready": {Type: "bool", Quint: "cm_ready"}}
+	opts := ownerOptions(fields)
+	opts.Call = helperOptions().Call
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Conditions"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var branches, assigns []string
+	for _, n := range p.Nodes {
+		switch n.Kind {
+		case "branch":
+			branches = append(branches, string(n.Expression))
+		case "assign":
+			assigns = append(assigns, string(n.Updates["cm_ready"]))
+		}
+	}
+	for _, want := range []string{"!(cm_ready)"} {
+		if !contains(branches, want) {
+			t.Errorf("branch %q missing in %v", want, branches)
+		}
+	}
+	if len(assigns) != 3 || !contains(assigns, "true") || !contains(assigns, "false") {
+		t.Fatalf("assigns %v, want Unknown and False as false and True as true", assigns)
+	}
+	delete(fields, "cm.status.conditions.Ready")
+	_, err = ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Conditions"), opts)
+	d, ok := AsDiagnostic(err)
+	if !ok || d.Construct != "field" || !strings.Contains(d.Reason, "cm.status.conditions.Ready") {
+		t.Fatalf("got %v, want an unmapped condition field", err)
+	}
+}
