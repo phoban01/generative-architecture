@@ -1,0 +1,39 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: owned
+spec:
+  # A reconciler that reads the owner of the ConfigMap it reconciles through
+  # a helper with the shape of cluster-api's util.GetOwnerCluster, and
+  # labels it.
+  module: github.com/phoban01/generative-architecture
+  packages:
+    - ./cmd/arch/testdata/owned
+  catalog:
+    discovery:
+      - discovery.json
+  abstraction: abstraction.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  controllers:
+    - receiver: Reconciler
+      name: owned
+      workers: 1
+      retryTicks: 2
+      key: source
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          effect: readConfigMap
+        - call: github.com/phoban01/generative-architecture/cmd/arch/testdata/owned.GetOwnerNamespace
+          effect: readOwner
+          shape: ownerRead
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Update
+          effect: labelOwner
+  initial:
+    source.metadata.name: '"acme"'
+    source.metadata.ownerReferences.name: '"acme"'
+    acme: '""'

@@ -295,6 +295,13 @@ spec:
   `consistency: cached` to replay through the generated adapter.
 - `kind` restricts an effect to calls made with that kind, so a method that
   reads several kinds declares one effect per kind.
+- `shape` on an effect declares a helper that is not a client method
+  (ADR-0015). `shape: ownerRead` summarizes a function such as
+  cluster-api's `util.GetOwnerCluster`, `owner, err := f(ctx, c,
+  obj.ObjectMeta)`: a cached read of the object the owner reference of
+  `obj` names. The abstraction selects `metadata.ownerReferences.name` on
+  `obj`'s resource with one value, the owner's name, and declares the
+  owner object. `owner == nil` reads whether that reference is set.
 - `objectKeys` and `locals` map Go key fields and object locals to
   abstraction objects and locals. A Go local of basic type with the name
   of a declared abstraction local is that local: a counter of type `int`,

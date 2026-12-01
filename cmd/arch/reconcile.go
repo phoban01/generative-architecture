@@ -62,6 +62,23 @@ func clientEffects(decl project.Controller) (map[goflow.Callee][]clientEffect, e
 		if err != nil {
 			return nil, err
 		}
+		if e.Shape != "" {
+			// A helper with a declared shape: a function (receiver empty)
+			// summarized by the shape's library summary (ADR-0015).
+			if !project.Shapes[e.Shape] {
+				return nil, fmt.Errorf("controller %s: %s: unknown shape %q; shapes are ownerRead", decl.Name, e.Call, e.Shape)
+			}
+			if receiver != "" {
+				return nil, fmt.Errorf("controller %s: %s: a shaped helper is a function, not a method", decl.Name, e.Call)
+			}
+			consistency := e.Consistency
+			if consistency == "" {
+				consistency = ir.ConsistencyCached
+			}
+			callee := goflow.Callee{Package: pkg, Method: method}
+			out[callee] = append(out[callee], clientEffect{Kind: e.Kind, Effect: e.Effect, Operation: e.Shape, Consistency: consistency})
+			continue
+		}
 		op, ok := operations[method]
 		if !ok {
 			return nil, fmt.Errorf("controller %s: %s: method %s is not supported; supported methods are Get, List, Update, Create, Delete, Status().Update and Status().Patch", decl.Name, e.Call, method)
@@ -112,6 +129,10 @@ type extraction struct {
 	// goTypes records the Go type of each resource the reconciler holds in
 	// a local, for the replay adapter's scheme.
 	goTypes map[ir.GVK]goType
+	// ownerReads records, by result local, the owner object an owner read
+	// holds and the expression that says the owner is present (ADR-0015).
+	ownerReads     map[string]ownerReadOf
+	ownerReadCalls map[*ast.CallExpr]ownerReadOf
 }
 
 // localVariable is the model variable holding the selected field f of a Go
@@ -134,7 +155,7 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 	if err != nil {
 		return nil, goflow.Options{}, err
 	}
-	x := &extraction{decl: decl, abs: abs, effects: effects, keys: map[string]string{requestKey: decl.Key}, cat: cat, info: l.Package.TypesInfo, body: l.Func.Body, locals: map[string]abstraction.Resource{}, lists: map[string]bool{}, elements: map[string]abstraction.Resource{}, guards: map[string]string{}, resource: map[ir.GVK]abstraction.Resource{}, pkg: l.Package, goTypes: map[ir.GVK]goType{}}
+	x := &extraction{decl: decl, abs: abs, effects: effects, keys: map[string]string{requestKey: decl.Key}, cat: cat, info: l.Package.TypesInfo, body: l.Func.Body, locals: map[string]abstraction.Resource{}, lists: map[string]bool{}, elements: map[string]abstraction.Resource{}, guards: map[string]string{}, resource: map[ir.GVK]abstraction.Resource{}, pkg: l.Package, goTypes: map[ir.GVK]goType{}, ownerReads: map[string]ownerReadOf{}, ownerReadCalls: map[*ast.CallExpr]ownerReadOf{}}
 	for symbol, object := range decl.ObjectKeys {
 		x.keys[symbol] = object
 	}
@@ -252,6 +273,17 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 	opts.ElementCall = x.elementCall
 	opts.Field = x.field
 	opts.MapKeys = x.mapKeys
+	// An object local may be the result of an owner read; its nil test is
+	// the owner reference being empty (ADR-0015).
+	x.scanOwnerReads()
+	opts.Objects = func(local string) bool {
+		_, ok := x.locals[local]
+		return ok && !x.lists[local]
+	}
+	opts.NilLocal = func(local string) (expr.Expression, bool) {
+		o, ok := x.ownerReads[local]
+		return expr.Expression(o.present), ok
+	}
 	return x, opts, nil
 }
 
@@ -337,6 +369,10 @@ func (x *extraction) call(c goflow.Callee, call *ast.CallExpr, _ goflow.Convert)
 	}
 	if len(call.Args) < 2 {
 		return goflow.Node{}, false, fmt.Errorf("%s: unexpected arity", c)
+	}
+	if declared[0].Operation == shapeOwnerRead {
+		n, err := x.ownerRead(c, call, declared[0])
+		return n, err == nil, err
 	}
 	// Get(ctx, key, obj, opts...) takes the object third; List, Create,
 	// Update, Delete and Patch take it second, options following.
@@ -600,6 +636,10 @@ func objectOf(r abstraction.Resource, id string) abstraction.Object {
 // readInto finds the object a Go local was read into: the key of the
 // unique read whose object argument is that local.
 func (x *extraction) readInto(local string) (string, error) {
+	// The result local of an owner read holds the owner (ADR-0015).
+	if o, ok := x.ownerReads[local]; ok {
+		return o.object, nil
+	}
 	var found []string
 	ast.Inspect(x.body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)

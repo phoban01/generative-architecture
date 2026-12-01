@@ -871,3 +871,33 @@ func TestGenerateListField(t *testing.T) {
 		t.Fatalf("quint typecheck: %v\n%s", err, out)
 	}
 }
+
+// A helper declared with shape ownerRead reads the owner the owned object's
+// owner reference names: a cached get of the owner with a noOwner outcome,
+// and the result local's nil test reads the owner reference (ADR-0015).
+func TestGenerateOwnerRead(t *testing.T) {
+	out, err := generateTo(t, "testdata/owned/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec model.Spec
+	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
+		t.Fatal(err)
+	}
+	guards := map[string]string{}
+	for _, a := range spec.Actions {
+		guards[a.Name] = string(a.Guard)
+	}
+	for action, want := range map[string]string{
+		"readOwner_found":    `cm_metadata_ownerReferences_name != "") && Namespace_acme_exists`,
+		"readOwner_noOwner":  `!(cm_metadata_ownerReferences_name != "")`,
+		"readOwner_notFound": `!Namespace_acme_exists`,
+	} {
+		if !strings.Contains(guards[action], want) {
+			t.Fatalf("%s guards %q, want %s: %v", action, guards[action], want, slices.Sorted(maps.Keys(guards)))
+		}
+	}
+	if _, ok := guards["labelOwner_ok"]; !ok {
+		t.Fatalf("the update of the owner is missing: %v", slices.Sorted(maps.Keys(guards)))
+	}
+}

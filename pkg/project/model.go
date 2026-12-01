@@ -75,10 +75,25 @@ type ClientEffect struct {
 	Call        string `yaml:"call"`
 	Effect      string `yaml:"effect"`
 	Consistency string `yaml:"consistency,omitempty"`
+	// Shape names a library summary for a helper that is not a client
+	// method (ADR-0015): ownerRead for a function that reads the object the
+	// argument's owner reference names, such as cluster-api's
+	// util.GetOwnerCluster, whose result is that object or nil.
+	Shape string `yaml:"shape,omitempty"`
+	// Object names the Go local a write addresses when no argument does,
+	// such as the object a scope's Close patches.
+	Object string `yaml:"object,omitempty"`
 }
+
+// Shapes are the helper shapes an effect may declare.
+var Shapes = map[string]bool{"ownerRead": true}
 
 // Symbol splits Call into its package path, receiver type and method.
 func (e ClientEffect) Symbol() (pkg, receiver, method string, err error) {
+	if e.Shape != "" {
+		// A shaped helper is a function, <package path>.<Func>, or a method.
+		return PureSymbol(e.Call)
+	}
 	slash := strings.LastIndex(e.Call, "/")
 	parts := strings.Split(e.Call[slash+1:], ".")
 	if len(parts) != 3 || parts[0] == "" || !identifier.MatchString(parts[1]) || !identifier.MatchString(parts[2]) {

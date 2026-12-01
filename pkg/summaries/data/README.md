@@ -85,3 +85,14 @@ those fields (`$contested`) the apply is a `conflict` unless
 `$options.force` is set. Deciding `$contested` needs the model's field
 ownership, so it is a placeholder the binder derives from `$owners` rather
 than a comprehension in the template.
+
+## Helper shapes
+
+`ownerRead` summarizes a helper that reads the object named by the
+argument's owner reference, such as cluster-api's `util.GetOwnerCluster`
+(ADR-0015). It is a cached `get` of the owner with one more placeholder,
+`$hasOwner`, bound to the owned object's `metadata.ownerReferences.name`
+being set. Its outcomes are `found` (the owner exists and is read into the
+result local), `noOwner` (no owner reference: nil result, no error),
+`notFound` and `error`. A controller declares the helper under `effects`
+with `shape: ownerRead`.

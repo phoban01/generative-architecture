@@ -57,6 +57,15 @@ func (e *extractor) callee(call *ast.CallExpr) (Callee, bool) {
 	if e.info == nil {
 		return Callee{}, false
 	}
+	return ResolveCallee(e.info, call)
+}
+
+// ResolveCallee resolves the symbol a call invokes through type
+// information, as the frontend does: the declaring package, the receiver
+// type name without pointer and the method or function name. It reports
+// false for calls of function values, conversions and builtins.
+func ResolveCallee(info *types.Info, call *ast.CallExpr) (Callee, bool) {
+	e := &extractor{info: info}
 	var obj types.Object
 	switch f := ast.Unparen(call.Fun).(type) {
 	case *ast.Ident:
@@ -149,6 +158,12 @@ func (e *extractor) bindResults(n Node, x *ast.AssignStmt) (Node, error) {
 			target = t
 		}
 		if _, ok := e.opts.Scope[target]; !ok {
+			if e.opts.Objects != nil && e.opts.Objects(id.Name) {
+				// An object local the summary reads into has no symbol of
+				// its own; its fields are the snapshot the summary binds.
+				n.Results = append(n.Results, "")
+				continue
+			}
 			return n, e.diagnose(lhs, "assign", "unknown assignment target "+target)
 		}
 		n.Results = append(n.Results, expr.Expression(target))

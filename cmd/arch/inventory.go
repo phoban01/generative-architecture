@@ -63,6 +63,13 @@ type inventory struct {
 	// unresolved collects the fields the frontend lowered without a
 	// selection, by symbol.
 	unresolved map[string]bool
+	// shapes are the helpers the declaration gives a shape, by callee;
+	// objects marks their result locals and ownerRoots the owned local an
+	// owner read takes its owner from (ADR-0015).
+	shapes     map[goflow.Callee]clientEffect
+	objects    map[string]bool
+	ownerRoots map[string]string
+	body       *ast.BlockStmt
 }
 
 // extractReconcile runs the typed frontend over the Reconcile method of l
@@ -79,9 +86,9 @@ type inventory struct {
 // unresolved.
 func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstraction.Abstraction, decl *project.Controller, cat *catalog.Catalog) (*goflow.Program, []report.Item, []report.Item) {
 	inv := &inventory{
-		fset: l.Package.Fset, info: l.Package.TypesInfo, pkg: l.Package, file: relative(root, l.Path),
+		fset: l.Package.Fset, info: l.Package.TypesInfo, pkg: l.Package, file: relative(root, l.Path), body: l.Func.Body,
 		scope: map[string]expr.Symbol{}, keys: map[string][]string{},
-		first: map[string]token.Pos{}, names: map[string]string{}, unresolved: map[string]bool{},
+		first: map[string]token.Pos{}, names: map[string]string{}, unresolved: map[string]bool{}, shapes: map[goflow.Callee]clientEffect{}, objects: map[string]bool{}, ownerRoots: map[string]string{},
 	}
 	inv.scan(l.Package.TypesInfo, l.Func.Body)
 	if abs != nil {
@@ -107,6 +114,46 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
 		}
 		opts.Bindings, opts.Pure, opts.Outside, opts.Logging = bindings, pure, outside, declaredLogging(*decl)
+		effects, err := clientEffects(*decl)
+		if err != nil {
+			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil
+		}
+		for callee, declared := range effects {
+			if declared[0].Operation == shapeOwnerRead {
+				inv.shapes[callee] = declared[0]
+			}
+		}
+		// Owner reads are resolved before lowering, which runs last to first.
+		ast.Inspect(l.Func.Body, func(n ast.Node) bool {
+			assign, ok := n.(*ast.AssignStmt)
+			if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) == 0 {
+				return true
+			}
+			call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			c, ok := goflow.ResolveCallee(inv.info, call)
+			if _, shaped := inv.shapes[c]; !ok || !shaped {
+				return true
+			}
+			if root, _, err := goflow.FieldPath(inv.info, call.Args[len(call.Args)-1]); err == nil {
+				if id, ok := assign.Lhs[0].(*ast.Ident); ok {
+					inv.objects[id.Name] = true
+					inv.ownerRoots[id.Name] = root
+				}
+			}
+			return true
+		})
+		opts.Objects = func(local string) bool { return inv.objects[local] }
+		opts.NilLocal = func(local string) (expr.Expression, bool) {
+			root, ok := inv.ownerRoots[local]
+			if !ok {
+				return "", false
+			}
+			v, ok := inv.field(root, ownerRefPath)
+			return expr.Expression("(" + string(v) + ` != "")`), ok
+		}
 	}
 	program, err := goflow.ExtractTyped(l, opts)
 	if err != nil {
@@ -130,6 +177,25 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 // read as a call through client.Client, which the kubebuilder scaffold
 // embeds.
 func (inv *inventory) clientCall(c goflow.Callee, call *ast.CallExpr, _ goflow.Convert) (goflow.Node, bool, error) {
+	if e, ok := inv.shapes[c]; ok {
+		// A shaped helper: its object result is an object local and, for an
+		// owner read, the owned object is the one the last argument selects
+		// from (ADR-0015).
+		if root, _, err := goflow.FieldPath(inv.info, call.Args[len(call.Args)-1]); err == nil {
+			ast.Inspect(inv.body, func(n ast.Node) bool {
+				assign, ok := n.(*ast.AssignStmt)
+				if !ok || len(assign.Rhs) != 1 || assign.Rhs[0] != call || len(assign.Lhs) == 0 {
+					return true
+				}
+				if id, ok := assign.Lhs[0].(*ast.Ident); ok {
+					inv.objects[id.Name] = true
+					inv.ownerRoots[id.Name] = root
+				}
+				return false
+			})
+		}
+		return goflow.Node{Kind: e.Operation, Effect: e.Effect, Consistency: e.Consistency}, true, nil
+	}
 	if c.Package != clientPackage || c.Receiver == "" {
 		return goflow.Node{}, false, nil
 	}

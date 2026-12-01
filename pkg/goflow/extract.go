@@ -120,7 +120,14 @@ type Options struct {
 	// logger wrapper: every callee in them is a logging call, and a local
 	// of a type they declare is a logger local (ADR-0014).
 	Logging map[string]bool
-	Call    func(Callee, *ast.CallExpr, Convert) (Node, bool, error)
+	// Objects reports whether a local is an abstracted object local: a
+	// summarized call may bind one as a result without a model symbol, as
+	// an owner read does (ADR-0015).
+	Objects func(local string) bool
+	// NilLocal gives the expression that says an object local a helper
+	// read bound is present, so local == nil lowers to its negation.
+	NilLocal func(local string) (expr.Expression, bool)
+	Call     func(Callee, *ast.CallExpr, Convert) (Node, bool, error)
 	// ElementCall summarizes a call whose object is the loop element root
 	// for one of its identities, id (see FanOut).
 	ElementCall func(c Callee, call *ast.CallExpr, root, id string, convert Convert) (Node, bool, error)
@@ -308,7 +315,13 @@ func (e *extractor) translate(n ast.Expr) (expr.Expression, error) {
 			if e.opts.Errors[Code(x.X)] {
 				v, err = e.translate(x.X)
 				ok = true
-			} else {
+			} else if id, isIdent := ast.Unparen(x.X).(*ast.Ident); isIdent && e.opts.NilLocal != nil {
+				// An object local a helper read may leave nil, such as an
+				// owner that is not set, tests as the expression the caller
+				// gives for its presence (ADR-0015).
+				v, ok = e.opts.NilLocal(id.Name)
+			}
+			if !ok && err == nil {
 				v, ok, err = e.errorFilter(x.X)
 			}
 			if err != nil {

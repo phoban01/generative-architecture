@@ -27,9 +27,10 @@ var (
 	// Summaries describe runtime reads and writes; schema-only effects have
 	// no outcomes to summarize.
 	consistencies = map[string]bool{ir.ConsistencyCached: true, ir.ConsistencyDirect: true}
-	operations    = map[string]bool{ir.OpGet: true, ir.OpList: true, ir.OpCreate: true, ir.OpUpdate: true, ir.OpPatch: true, ir.OpDelete: true, ir.OpDeleteAllOf: true, ir.OpApply: true}
-	placeholder   = regexp.MustCompile(`\$[A-Za-z][A-Za-z0-9_]*`)
-	subresource   = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	// Shapes are helper summaries that are not client operations (ADR-0015).
+	operations  = map[string]bool{ir.OpGet: true, ir.OpList: true, ir.OpCreate: true, ir.OpUpdate: true, ir.OpPatch: true, ir.OpDelete: true, ir.OpDeleteAllOf: true, ir.OpApply: true, ShapeOwnerRead: true}
+	placeholder = regexp.MustCompile(`\$[A-Za-z][A-Za-z0-9_]*`)
+	subresource = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 )
 
 // Outcome is one possible result of an operation. Guard and the Updates
@@ -159,7 +160,7 @@ func (s Summary) Validate() error {
 		}
 	}
 	if !operations[op] {
-		return fmt.Errorf("summary %s: unknown operation %q; expected get, list, create, update, patch, delete, deleteAllOf or apply", s.Operation, op)
+		return fmt.Errorf("summary %s: unknown operation %q; expected get, list, create, update, patch, delete, deleteAllOf, apply or the shape ownerRead", s.Operation, op)
 	}
 	if !consistencies[s.Consistency] {
 		return fmt.Errorf("summary %s: unknown consistency %q; expected cached or direct", s.Operation, s.Consistency)
@@ -191,3 +192,8 @@ func (s Summary) Validate() error {
 	}
 	return nil
 }
+
+// ShapeOwnerRead is the operation of the ownerRead helper summary: a
+// cached get of the object the argument's owner reference names, with the
+// $hasOwner placeholder bound to that reference being set (ADR-0015).
+const ShapeOwnerRead = "ownerRead"

@@ -1,0 +1,36 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: owned
+spec:
+  resources:
+    - gvk: {group: "", version: v1, kind: ConfigMap}
+      objects:
+        - {id: source, namespace: demo, name: acme}
+      fields:
+        - {path: [metadata, name], type: string}
+        # The owner reference names the Namespace that owns the ConfigMap.
+        - {path: [metadata, ownerReferences, name], type: string}
+      valueDomains:
+        metadata.name: ['"acme"']
+        metadata.ownerReferences.name: ['"acme"']
+      identity:
+        - [metadata, name]
+      references:
+        - owner: true
+          targetGVK: {group: "", version: v1, kind: Namespace}
+    - gvk: {group: "", version: v1, kind: Namespace}
+      objects:
+        - {id: acme, name: acme}
+      fields:
+        - {path: [metadata, labels, owned], name: owned, type: string}
+      valueDomains:
+        owned: ['""', '"true"']
+      identity:
+        - [metadata, name]
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  excludes:
+    - delete
+    - list

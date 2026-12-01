@@ -1,0 +1,28 @@
+apiVersion: architecture.local/v1alpha1
+kind: EffectSummaries
+metadata:
+  name: ownerRead
+spec:
+  summaries:
+    # An owner read, such as cluster-api's util.GetOwnerCluster, reads the
+    # object the argument's owner reference names, through the cache. With
+    # no owner reference it returns nil and no error; with one it is a get
+    # of the owner. $hasOwner is bound to the argument's owner reference
+    # being set (ADR-0015).
+    - operation: ownerRead
+      consistency: cached
+      bindings: [$hasOwner, $exists, $cache, $cacheVersion, $snapshot, $snapshotVersion]
+      outcomes:
+        - name: found
+          guard: $hasOwner && $exists
+          updates:
+            $snapshot: $cache
+            $snapshotVersion: $cacheVersion
+        - name: noOwner
+          guard: '!$hasOwner'
+        - name: notFound
+          guard: $hasOwner && !$exists
+          error: notFound
+        - name: error
+          guard: 'true'
+          error: transient
