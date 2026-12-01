@@ -1,0 +1,64 @@
+apiVersion: architecture.local/v1alpha1
+kind: ArchitectureIR
+metadata:
+  name: cronjob
+status:
+  schema: v1alpha1
+  controllers:
+    - id: tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler
+      name: CronJobReconciler
+      package: tutorial.kubebuilder.io/project/internal/controller
+      receiver: CronJobReconciler
+      setup:
+        file: internal/controller/cronjob_controller.go
+        line: 551
+        sha256: e7a2bea641c00f07269a3e5b0e4232b116ec8feae7b602c10ef7d901bfb37872
+      injection:
+        - name: Client
+          type: sigs.k8s.io/controller-runtime/pkg/client.Client
+        - name: Clock
+          type: tutorial.kubebuilder.io/project/internal/controller.Clock
+      provenance:
+        module: tutorial.kubebuilder.io/project
+        source:
+          file: internal/controller/cronjob_controller.go
+          line: 49
+          sha256: b9bde9f751609f2661062c88b86e73e70125e4fd136475bb6e1eec37686db5aa
+        generator: sourcegen
+  watches:
+    - id: 5d7e7af5526151fb
+      controller: tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler
+      resource:
+        group: batch.tutorial.kubebuilder.io
+        version: v1
+        kind: CronJob
+      primary: true
+      mapping:
+        kind: self
+      evidence: extracted
+      provenance:
+        source:
+          file: internal/controller/cronjob_controller.go
+          line: 576
+          sha256: b9bde9f751609f2661062c88b86e73e70125e4fd136475bb6e1eec37686db5aa
+        generator: watchgen
+    - id: 744c9c7b7506b621
+      controller: tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler
+      resource:
+        group: batch
+        version: v1
+        kind: Job
+      mapping:
+        kind: owner
+        ownerGVK:
+          group: batch.tutorial.kubebuilder.io
+          version: v1
+          kind: CronJob
+        onlyController: true
+      evidence: extracted
+      provenance:
+        source:
+          file: internal/controller/cronjob_controller.go
+          line: 577
+          sha256: b9bde9f751609f2661062c88b86e73e70125e4fd136475bb6e1eec37686db5aa
+        generator: watchgen

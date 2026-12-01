@@ -346,7 +346,7 @@ documents keep what an adopter would write.
   takes the initial values as `<object>.<field key>`. The next gap on the
   CronJob controller is 16, the client operations generate supports.
 
-### 18. No list, pointer or time types in the abstraction (partly closed by #146 and #160)
+### 18. No list, pointer or time types in the abstraction (closed by #146, #160 and ADR-0013)
 
 - Construct: `status.active` (a list of object references),
   `spec.suspend` (a `*bool`), `status.lastScheduleTime` (a `*metav1.Time`)
@@ -368,6 +368,13 @@ documents keep what an adopter would write.
 - Remaining (2026-12-01): only `cronJob.Status.Active = nil` and the
   `append` to it, a list field of object references, stay unsupported. A
   list field of type `list(string)` in the abstraction would close it.
+- Resolution (2026-12-01): a field of type `list(string)` holds object
+  identities and takes no value domain; the pinned abstraction selects
+  `status.active` as one, so `= nil` writes the empty list and the
+  `append` of the bound object reference adds the loop element. With that,
+  the controller extracts and generates with no unsupported construct, and
+  `arch check` samples the model. The pin's `generated/` directory now
+  carries the IR beside the support report.
 
 ### 19. Owner references have no form (closed by #153)
 
@@ -412,6 +419,11 @@ gap 7 at line 528 (`result must be the zero value of its type`).
   of a field with a package constant (444) extract in `Reconcile`.
 - The separate module loads through `project.Load` and `goflow.Load` with
   `GOPROXY=off`. No `replace` and no change to `pkg/` was needed.
+- With the abstraction and the controller declarations of 2026-12-01, the
+  whole `Reconcile` extracts: lists, loops and loop elements (ADR-0011),
+  decisions on the clock as choices (ADR-0012) and the helper calls as
+  outside statements (ADR-0013). `arch generate` and `arch check` run in
+  strict mode; only replay stays out.
 
 ## Adoption notes
 

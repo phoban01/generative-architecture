@@ -281,7 +281,7 @@ func (x *extraction) elementField(root string, r abstraction.Resource, fieldPath
 // object id. Only a delete addresses an object without reading or writing
 // its fields through locals, so only a delete is supported.
 func (x *extraction) elementCall(c goflow.Callee, call *ast.CallExpr, root, id string, _ goflow.Convert) (goflow.Node, bool, error) {
-	declared, ok := x.effects[c]
+	declared, ok := x.lookupEffects(c)
 	if !ok {
 		return goflow.Node{}, false, nil
 	}
@@ -323,4 +323,34 @@ func (x *extraction) choiceObjects(guard string, r abstraction.Resource) ([]stri
 		ids = append(ids, id)
 	}
 	return ids, true
+}
+
+// clientInterfaces are the controller-runtime client interfaces a method
+// is declared on, by method, for a call promoted through an embedded
+// client.Client: the frontend names such a callee by the embedding struct.
+var clientInterfaces = map[string]string{
+	"Get": "Reader", "List": "Reader",
+	"Create": "Writer", "Update": "Writer", "Delete": "Writer", "Patch": "Writer", "DeleteAllOf": "Writer",
+}
+
+// lookupEffects finds the declared effects of a callee. A method promoted
+// through an embedded client.Client is named by the embedding struct, so
+// it also matches a declaration on client.Client or on the interface that
+// declares the method.
+func (x *extraction) lookupEffects(c goflow.Callee) ([]clientEffect, bool) {
+	if declared, ok := x.effects[c]; ok {
+		return declared, true
+	}
+	if c.Package != clientPackage {
+		return nil, false
+	}
+	for _, receiver := range []string{"Client", clientInterfaces[c.Method]} {
+		if receiver == "" {
+			continue
+		}
+		if declared, ok := x.effects[goflow.Callee{Package: c.Package, Receiver: receiver, Method: c.Method}]; ok {
+			return declared, true
+		}
+	}
+	return nil, false
 }

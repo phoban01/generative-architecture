@@ -86,3 +86,12 @@ func (r *Reconciler) Schedule(db *Database) (bool, error) {
 	}
 	return true, nil
 }
+
+func (r *Reconciler) counter(db *Database) (*int, error) { return nil, nil }
+
+// Count returns a value a helper computes: the helper call is outside the
+// model and its pointer result is bound to a literal.
+func (r *Reconciler) Count(db *Database) int {
+	c, _ := r.counter(db)
+	return *c
+}

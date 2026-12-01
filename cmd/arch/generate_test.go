@@ -832,3 +832,42 @@ func TestGenerateOutsideStatements(t *testing.T) {
 		t.Fatalf("quint typecheck: %v\n%s", err, out)
 	}
 }
+
+// A list field holds object identities: nil clears it, an append through
+// an outside-bound reference adds the loop element, and the update writes
+// the list to the object (ADR-0011, ADR-0013).
+func TestGenerateListField(t *testing.T) {
+	out, err := generateTo(t, "testdata/listfield/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec model.Spec
+	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
+		t.Fatal(err)
+	}
+	if v := spec.State["ServiceAccount_account_secrets"]; v.Type != "list(string)" || v.Initial != "[]" {
+		t.Fatalf("list field %+v; state %v", v, slices.Sorted(maps.Keys(spec.State)))
+	}
+	var cleared, appended, written bool
+	for _, a := range spec.Actions {
+		if a.Updates["account_secrets"] == "[]" {
+			cleared = true
+		}
+		if strings.Contains(string(a.Updates["account_secrets"]), "account_secrets + [s]") {
+			appended = true
+		}
+		if a.Effect == "writeAccount" && a.Updates["ServiceAccount_account_secrets"] == "account_secrets" {
+			written = true
+		}
+	}
+	if !cleared || !appended || !written {
+		t.Fatalf("cleared=%v appended=%v written=%v", cleared, appended, written)
+	}
+	quint := os.Getenv("QUINT_BIN")
+	if quint == "" {
+		t.Skip("QUINT_BIN not set; skipping Quint typecheck")
+	}
+	if out, err := exec.Command(quint, "typecheck", filepath.Join(out, "Model.qnt")).CombinedOutput(); err != nil {
+		t.Fatalf("quint typecheck: %v\n%s", err, out)
+	}
+}

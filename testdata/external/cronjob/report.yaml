@@ -9,26 +9,19 @@ status:
     conformance: 0
     safety: 0
     tool: 0
-    unsupported: 5
-  scope: 'no model: arch extract failed closed on the unmodified controller, so arch generate, check and replay did not run; no tool sampled or replayed anything'
+    unsupported: 1
+  scope: the unmodified controller extracts and generates a model; arch check samples it where Quint is installed, and replay did not run because no adapter generates for a controller with choices or outside statements
   traces: 0
   transitions: 0
   findings:
     - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:232: field "cronJob.Status.Active": unmapped field cronJob.status.active'
-    - category: unsupported
-      message: 'arch extract: internal/controller/cronjob_controller.go:239: field "cronJob.Status.Active": unmapped field cronJob.status.active'
-    - category: unsupported
-      message: 'arch generate: not run: arch extract wrote no ir.yaml'
-    - category: unsupported
-      message: 'arch check: not run: arch extract wrote no ir.yaml'
-    - category: unsupported
-      message: 'arch replay: not run: arch check sampled no traces'
+      message: 'arch replay: not run: no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)'
   inputHashes:
-    abstraction.yaml: db6273e71299bb21ff3a7b9d76b1f6afea180f40bfaa615f77ec79289a2c705b
+    abstraction.yaml: 02487977b733b68c7e703a4f74c059518c68ac8e23e8b36a5f084eaf9af6f740
     catalog/batch-v1.json: a972f6b207e83e52f80baf5821e20d7b154c788b092a412945c2254566159d15
     config/crd/bases/batch.tutorial.kubebuilder.io_cronjobs.yaml: 4016e4984192bbd6ae9e460e5b39bda35a7fac44ed19a63efa60c16018e83630
     constraints.yaml: d65c2cebdb865f0f4234cfdd8470927640fb9aacf68e7d5f51e7ac7cc57657a4
-    generated/support.yaml: 2991d85b4d5ec8ea6fc534a70742f8edb2e1b354dc204888a8fcab8142197512
+    generated/ir.yaml: d0926c15777da4cae796e8062b4a230e5b0389970cc2e522b721fb2981cf0ff4
+    generated/support.yaml: a0f1baff390303d76235a5229ed9fb18cb763207c3e75c231b76db3a1747d73f
     internal/controller/cronjob_controller.go: b9bde9f751609f2661062c88b86e73e70125e4fd136475bb6e1eec37686db5aa
-    project.yaml: b68bdb6ed44e0610c7604e92dec2470349bd61cd2f740a758bb0d6495aba2a03
+    project.yaml: d044479660b4db620a2a462dc5b9a90f9e00d57f5d729e8c8f7bf67a3a4d9f3e

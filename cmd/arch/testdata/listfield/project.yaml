@@ -1,0 +1,39 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: listfield
+spec:
+  # A reconciler that writes a list field from a loop over listed objects.
+  module: github.com/phoban01/generative-architecture
+  packages:
+    - ./cmd/arch/testdata/listfield
+  catalog:
+    discovery:
+      - discovery.json
+  abstraction: abstraction.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  bounds:
+    maxObjectsPerResource: 2
+    maxInvocations: 3
+  controllers:
+    - receiver: Reconciler
+      name: listfield
+      workers: 1
+      retryTicks: 2
+      key: s1
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.List
+          effect: listSecrets
+          consistency: cached
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          effect: readAccount
+          consistency: cached
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Update
+          effect: writeAccount
+      objectKeys:
+        github.com/phoban01/generative-architecture/cmd/arch/testdata/listfield.Reconciler.Target: account
+      outside:
+        - statement: ref, err := reference.GetReference(r.Scheme, &s)
+          results: {ref: s, err: "false"}

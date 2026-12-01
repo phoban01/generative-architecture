@@ -127,6 +127,7 @@ branches, assignments, `switch` and early returns, the frontend reads:
 | A Go expression the controller declaration binds under `choices`, such as `missedRun.IsZero()` | the abstraction local it names; the environment sets the local to each of its values (ADR-0012) |
 | A statement the controller declaration lists under `outside`, such as `job, err := constructJobForCronJob(&cronJob, missedRun)` | no node; each result local lowers to the expression `results` binds it to, an error result to a boolean, an object result to an identity whose create fans out over the objects it names (ADR-0013) |
 | `obj.Status.LastScheduleTime = nil` on a selected field of pointer type | a write of the zero value of the field's model type |
+| `obj.Status.Active = nil` and `obj.Status.Active = append(obj.Status.Active, *ref)` on a field the abstraction selects as `list(string)` | the empty list, and the list with the identity added; the field's variable is a list the status update writes |
 | A call the controller declaration lists under `pure`, such as `r.Now()` through an embedded `Clock` | no model effect; it may sit inside a log statement and as a statement adds no node |
 | `resource.MustParse("10")` and `resource.NewQuantity` with constant arguments | an opaque quantity value |
 | `"db" + "-credentials"` with constant operands | a string constant |

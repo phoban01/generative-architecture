@@ -36,8 +36,14 @@ func (e *extractor) optionalField(x ast.Expr) (expr.Expression, bool, error) {
 	return v, ok, err
 }
 
-// deref lowers *p for an optional field to the field's value.
+// deref lowers *p for an optional field to the field's value, and *x for a
+// result of an outside statement to the expression it is bound to.
 func (e *extractor) deref(x *ast.StarExpr) (expr.Expression, bool, error) {
+	if id, ok := ast.Unparen(x.X).(*ast.Ident); ok {
+		if v, ok, err := e.outsideIdent(id); ok || err != nil {
+			return v, ok, err
+		}
+	}
 	return e.optionalField(x.X)
 }
 

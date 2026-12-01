@@ -5,6 +5,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/composition"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -101,6 +102,15 @@ func (c controllerModel) build() (model.Spec, []effect.Descriptor, error) {
 		o := objects[exists]
 		for i, f := range o.resource.Fields {
 			initial, ok := initialValue(c.initial, o.resource, o.object.ID, f)
+			if f.Type == abstraction.TypeList {
+				// A list field starts empty unless the project says otherwise;
+				// it has no value domain (ADR-0011).
+				if !ok {
+					initial = "[]"
+				}
+				state[o.values[i]] = model.Variable{Type: f.Type, Initial: expr.Expression(initial)}
+				continue
+			}
 			if !ok {
 				return model.Spec{}, nil, fmt.Errorf("object %s has no initial value for field %s; declare it under spec.initial as %s", o.object.ID, f.Key(), o.object.ID+"."+f.Key())
 			}
@@ -136,8 +146,10 @@ func (c controllerModel) build() (model.Spec, []effect.Descriptor, error) {
 			}
 			locals[string(n.Error)] = model.Variable{Type: abstraction.TypeBool, Initial: "false"}
 		}
-		// A constant error result (nil or a literal) binds no local.
-		if n.ReturnError != "" && n.ReturnError != "true" && n.ReturnError != "false" {
+		// A constant error result (nil or a literal) binds no local, and a
+		// filtered error such as err && !err_notFound reads locals bound
+		// elsewhere.
+		if n.ReturnError != "" && n.ReturnError != "true" && n.ReturnError != "false" && identifierPattern.MatchString(string(n.ReturnError)) {
 			locals[string(n.ReturnError)] = model.Variable{Type: abstraction.TypeBool, Initial: "false"}
 		}
 		if n.Effect == "" {
@@ -680,3 +692,6 @@ func (c controllerModel) choiceActions() []model.Action {
 	}
 	return out
 }
+
+// identifierPattern matches a bare model identifier.
+var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

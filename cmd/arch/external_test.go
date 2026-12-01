@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -90,37 +89,31 @@ func TestExternalCronJobProject(t *testing.T) {
 }
 
 // TestExternalCronJobSupportReportIsCurrent runs arch extract on the pinned
-// controller and checks that the committed support report matches it byte
-// for byte. Extraction fails closed, so no IR may exist next to it, and
-// every unsupported construct must carry a file and a line.
+// controller and checks that the committed support report and IR match it
+// byte for byte. Since ADR-0013 the controller extracts: the report lists
+// no unsupported and no unresolved construct.
 func TestExternalCronJobSupportReportIsCurrent(t *testing.T) {
 	out, err := extractTo(t, filepath.Join(cronJobDir, "project.yaml"))
-	if !errors.Is(err, errUnsupported) {
-		t.Fatalf("expected extraction to fail closed on unsupported constructs, got %v", err)
-	}
-	got, err := os.ReadFile(filepath.Join(out, supportFile))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("extraction failed: %v", err)
 	}
-	committed := filepath.Join(cronJobDir, "generated", supportFile)
-	want, err := os.ReadFile(committed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("%s is stale; regenerate it with arch --project project.yaml --out generated extract\ngot:\n%s", committed, got)
-	}
-	if _, err := os.Stat(filepath.Join(cronJobDir, "generated", irFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("no IR may be committed while constructs are unsupported: %v", err)
+	for _, name := range []string{supportFile, irFile} {
+		got, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		committed := filepath.Join(cronJobDir, "generated", name)
+		want, err := os.ReadFile(committed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("%s is stale; regenerate it with arch --project project.yaml --out generated extract\ngot:\n%s", committed, got)
+		}
 	}
 	s := readSupport(t, out)
-	if len(s.Unsupported) == 0 {
-		t.Fatal("expected unsupported constructs; update FOLLOWUPS.md and commit ir.yaml once the controller extracts")
-	}
-	for _, u := range s.Unsupported {
-		if u.Location.File == "" || u.Location.Line == 0 {
-			t.Errorf("unsupported %s %q has no file:line", u.Kind, u.Construct)
-		}
+	if len(s.Unsupported) != 0 || len(s.Unresolved) != 0 {
+		t.Fatalf("the controller no longer extracts: %+v %+v", s.Unsupported, s.Unresolved)
 	}
 }
 
@@ -159,48 +152,43 @@ func TestExternalCronJobAbstraction(t *testing.T) {
 	}
 }
 
-// TestExternalCronJobPipelineReport runs extract, generate, check and
-// replay on the pinned controller through the CLI. Extraction fails closed,
-// and the later commands refuse to run without an IR. The test turns the
-// run into a VerificationReport and compares it with the committed
-// report.yaml: the result must be incomplete, every finding unsupported,
-// and every construct the extractor reported located. Rewrite the file
-// with go test ./cmd/arch -run TestExternalCronJobPipelineReport -update-external.
+// TestExternalCronJobPipelineReport runs extract and generate on the pinned
+// controller through the CLI. Since ADR-0013 the controller extracts and
+// generates: every construct is read, declared a choice, pure or outside,
+// or selected by the abstraction. No replay adapter generates, because the
+// controller reads a clock the replay does not inject, so replay cannot
+// run. The test turns the run into a VerificationReport and compares it
+// with the committed report.yaml: the result is incomplete for that one
+// reason. arch check needs Quint and runs in TestExternalCronJobCheck.
+// Rewrite the file with go test ./cmd/arch -run TestExternalCronJobPipelineReport -update-external.
 func TestExternalCronJobPipelineReport(t *testing.T) {
 	projectPath := filepath.Join(cronJobDir, "project.yaml")
 	out := t.TempDir()
 	var stdout, stderr bytes.Buffer
-	if err := run([]string{"--project", projectPath, "--out", out, "extract"}, &stdout, &stderr); !errors.Is(err, errUnsupported) {
-		t.Fatalf("arch extract: expected a fail-closed result, got %v", err)
+	if err := run([]string{"--project", projectPath, "--out", out, "extract"}, &stdout, &stderr); err != nil {
+		t.Fatalf("arch extract: %v\n%s", err, stderr.String())
 	}
-	var findings []report.Finding
-	for _, u := range readSupport(t, out).Unsupported {
-		if u.Location.File == "" || u.Location.Line == 0 {
-			t.Fatalf("unsupported %s %q has no file:line", u.Kind, u.Construct)
+	s := readSupport(t, out)
+	if len(s.Unsupported) != 0 || len(s.Unresolved) != 0 {
+		t.Fatalf("extract left %d unsupported and %d unresolved constructs: %+v %+v", len(s.Unsupported), len(s.Unresolved), s.Unsupported, s.Unresolved)
+	}
+	stderr.Reset()
+	if err := run([]string{"--project", projectPath, "--out", out, "generate"}, &stdout, &stderr); err != nil {
+		t.Fatalf("arch generate: %v\n%s", err, stderr.String())
+	}
+	const noAdapter = "no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)"
+	if !strings.Contains(stdout.String()+stderr.String(), noAdapter) {
+		t.Fatalf("arch generate did not report the missing adapter:\n%s%s", stdout.String(), stderr.String())
+	}
+	for _, name := range []string{irFile, specFile, "Model.qnt", "process.yaml", "receipts.yaml"} {
+		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
+			t.Fatalf("arch generate wrote no %s: %v", name, err)
 		}
-		construct, _, _ := strings.Cut(u.Construct, "\n")
-		findings = append(findings, report.Finding{Category: report.CategoryUnsupported,
-			Message: fmt.Sprintf("arch extract: %s:%d: %s %q: %s", u.Location.File, u.Location.Line, u.Kind, construct, u.Reason)})
 	}
-	for _, c := range []struct{ command, refusal, finding string }{
-		{"generate", irFile + " not found", "arch extract wrote no " + irFile},
-		{"check", irFile + " not found", "arch extract wrote no " + irFile},
-		{"replay", "no traces match", "arch check sampled no traces"},
-	} {
-		err := run([]string{"--project", projectPath, "--out", out, c.command}, &stdout, &stderr)
-		if err == nil || !strings.Contains(err.Error(), c.refusal) {
-			t.Fatalf("arch %s: expected a refusal containing %q, got %v", c.command, c.refusal, err)
-		}
-		findings = append(findings, report.Finding{Category: report.CategoryUnsupported,
-			Message: fmt.Sprintf("arch %s: not run: %s", c.command, c.finding)})
+	if _, err := os.Stat(filepath.Join(out, adapterDir)); !os.IsNotExist(err) {
+		t.Fatalf("an adapter was generated: %v", err)
 	}
-	entries, err := os.ReadDir(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != supportFile {
-		t.Fatalf("the failed pipeline wrote more than %s: %v", supportFile, entries)
-	}
+	findings := []report.Finding{{Category: report.CategoryUnsupported, Message: "arch replay: not run: " + noAdapter}}
 
 	p, err := project.Load(projectPath)
 	if err != nil {
@@ -210,7 +198,7 @@ func TestExternalCronJobPipelineReport(t *testing.T) {
 	for name, sum := range p.Hashes {
 		hashes[filepath.ToSlash(name)] = sum
 	}
-	for _, name := range []string{"internal/controller/cronjob_controller.go", "generated/" + supportFile} {
+	for _, name := range []string{"internal/controller/cronjob_controller.go", "generated/" + supportFile, "generated/" + irFile} {
 		b, err := os.ReadFile(filepath.Join(cronJobDir, filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
@@ -220,7 +208,7 @@ func TestExternalCronJobPipelineReport(t *testing.T) {
 	v := report.Verification{
 		Name:        p.Name,
 		Mode:        report.ModeInventory,
-		Scope:       "no model: arch extract failed closed on the unmodified controller, so arch generate, check and replay did not run; no tool sampled or replayed anything",
+		Scope:       "the unmodified controller extracts and generates a model; arch check samples it where Quint is installed, and replay did not run because no adapter generates for a controller with choices or outside statements",
 		InputHashes: hashes,
 		Findings:    findings,
 	}
@@ -247,6 +235,27 @@ func TestExternalCronJobPipelineReport(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is stale; rerun with -update-external\ngot:\n%s", committed, got)
+	}
+}
+
+// TestExternalCronJobCheck samples the generated CronJob model with Quint:
+// the first model of a controller that was not written for the extractor.
+func TestExternalCronJobCheck(t *testing.T) {
+	if os.Getenv("QUINT_BIN") == "" {
+		t.Skip("QUINT_BIN unset")
+	}
+	projectPath := filepath.Join(cronJobDir, "project.yaml")
+	out := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	for _, command := range []string{"extract", "generate", "check"} {
+		stdout.Reset()
+		stderr.Reset()
+		if err := run([]string{"--project", projectPath, "--out", out, command}, &stdout, &stderr); err != nil {
+			t.Fatalf("arch %s: %v\n%s", command, err, stderr.String())
+		}
+	}
+	if !strings.Contains(stdout.String(), "check passed") {
+		t.Fatalf("arch check:\n%s%s", stdout.String(), stderr.String())
 	}
 }
 

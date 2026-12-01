@@ -152,6 +152,14 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 	for _, local := range abs.Spec.Locals {
 		scope[local.Name] = expr.Symbol{Type: local.Type, Quint: local.Name}
 	}
+	// A result an outside statement binds needs no declaration of its
+	// own type: its uses lower to the bound expression (ADR-0013).
+	bound := map[string]bool{}
+	for _, o := range decl.Outside {
+		for name := range o.Results {
+			bound[name] = true
+		}
+	}
 	// declare records a Go local of an abstracted resource type, or of
 	// the list type of one, and puts its selected fields in scope.
 	declare := func(id *ast.Ident) bool {
@@ -174,6 +182,9 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 		}
 		r, ok := x.resource[gvk]
 		if !ok {
+			if bound[id.Name] {
+				return true
+			}
 			err = goflow.NewDiagnostic(l.Package.Fset, id, "local "+id.Name, fmt.Sprintf("has type %s, which the abstraction does not select", gvk))
 			return false
 		}
@@ -320,17 +331,21 @@ func (x *extraction) field(root string, fieldPath []string) (expr.Expression, bo
 // the bindings of the summary placeholders to the addressed object's
 // variables and the Go local the object is read into or written from.
 func (x *extraction) call(c goflow.Callee, call *ast.CallExpr, _ goflow.Convert) (goflow.Node, bool, error) {
-	declared, ok := x.effects[c]
+	declared, ok := x.lookupEffects(c)
 	if !ok {
 		return goflow.Node{}, false, nil
 	}
 	if len(call.Args) < 2 {
 		return goflow.Node{}, false, fmt.Errorf("%s: unexpected arity", c)
 	}
-	objArg := call.Args[len(call.Args)-1]
-	if declared[0].Operation == ir.OpList {
-		// List(ctx, list, opts...): the options follow the list.
-		objArg = call.Args[1]
+	// Get(ctx, key, obj, opts...) takes the object third; List, Create,
+	// Update, Delete and Patch take it second, options following.
+	objArg := call.Args[1]
+	if declared[0].Operation == ir.OpGet {
+		if len(call.Args) < 3 {
+			return goflow.Node{}, false, fmt.Errorf("%s: unexpected arity", c)
+		}
+		objArg = call.Args[2]
 	}
 	if declared[0].Operation == summaries.OperationKey(ir.OpPatch, "status") {
 		// Patch(ctx, obj, patch): the summary covers client.Merge, the
@@ -593,6 +608,9 @@ func (x *extraction) readInto(local string) (string, error) {
 		if !ok || s.Kind() != types.MethodVal || s.Obj().Pkg() == nil {
 			return true
 		}
+		// The callee is named as the frontend names it: by the selection's
+		// receiver, which lookupEffects maps to the declaring interface for
+		// a method promoted through an embedded client.
 		recv := types.Unalias(s.Recv())
 		if p, ok := recv.(*types.Pointer); ok {
 			recv = types.Unalias(p.Elem())
@@ -601,7 +619,7 @@ func (x *extraction) readInto(local string) (string, error) {
 		if !ok {
 			return true
 		}
-		declared, ok := x.effects[goflow.Callee{Package: s.Obj().Pkg().Path(), Receiver: named.Obj().Name(), Method: s.Obj().Name()}]
+		declared, ok := x.lookupEffects(goflow.Callee{Package: s.Obj().Pkg().Path(), Receiver: named.Obj().Name(), Method: s.Obj().Name()})
 		if !ok || declared[0].Operation != ir.OpGet {
 			return true
 		}

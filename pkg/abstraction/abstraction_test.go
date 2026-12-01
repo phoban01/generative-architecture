@@ -177,7 +177,7 @@ func TestOwnerReferenceValidates(t *testing.T) {
 	}
 }
 
-// A local of list type is accepted and starts empty; fields never take it.
+// A local of list type is accepted and starts empty; an unknown type is not.
 func TestListLocal(t *testing.T) {
 	a := valid()
 	a.Spec.Locals = append(a.Spec.Locals, Local{Name: "active", Type: TypeList})
@@ -187,9 +187,9 @@ func TestListLocal(t *testing.T) {
 	if v := a.StateVariables()["active"]; v.Type != "list(string)" || v.Initial != "[]" {
 		t.Fatalf("list local %+v", v)
 	}
-	a.Spec.Resources[0].Fields[0].Type = TypeList
+	a.Spec.Resources[0].Fields[0].Type = "set"
 	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "unknown type") {
-		t.Fatalf("list field accepted: %v", err)
+		t.Fatalf("unknown field type accepted: %v", err)
 	}
 }
 
@@ -213,5 +213,21 @@ func TestLocalValues(t *testing.T) {
 	a.Spec.Locals[1].Values = []string{"due"}
 	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "not a string literal") {
 		t.Fatalf("bare word accepted as a string value: %v", err)
+	}
+}
+
+// A field of list type is accepted without a value domain and starts empty.
+func TestListField(t *testing.T) {
+	a := valid()
+	a.Spec.Resources[0].Fields = append(a.Spec.Resources[0].Fields, Field{Path: []string{"status", "active"}, Type: TypeList})
+	if err := a.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if v := a.StateVariables()["Database_db1_status_active"]; v.Type != TypeList || v.Initial != "[]" {
+		t.Fatalf("list field variable %+v", v)
+	}
+	a.Spec.Resources[0].ValueDomains["status.active"] = []string{"[]"}
+	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "takes no value domain") {
+		t.Fatalf("value domain on a list field accepted: %v", err)
 	}
 }

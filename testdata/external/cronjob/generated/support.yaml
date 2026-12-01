@@ -9,6 +9,12 @@ status:
       location:
         file: internal/controller/cronjob_controller.go
         line: 49
+    - kind: reconcile
+      construct: tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler
+      reason: 75 process nodes
+      location:
+        file: internal/controller/cronjob_controller.go
+        line: 100
     - kind: watch
       construct: tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler watches batch.tutorial.kubebuilder.io/v1/CronJob
       location:
@@ -32,41 +38,4 @@ status:
       location:
         file: internal/controller/cronjob_controller.go
         line: 557
-  unsupported:
-    - kind: field
-      construct: cronJob.Status.Active
-      reason: unmapped field cronJob.status.active
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 232
-    - kind: field
-      construct: cronJob.Status.Active
-      reason: unmapped field cronJob.status.active
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 239
-  unresolved:
-    - kind: field
-      construct: cronJob.spec.failedJobsHistoryLimit
-      reason: the abstraction does not select this field
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 276
-    - kind: field
-      construct: cronJob.spec.successfulJobsHistoryLimit
-      reason: the abstraction does not select this field
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 295
-    - kind: field
-      construct: cronJob.spec.startingDeadlineSeconds
-      reason: the abstraction does not select this field
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 359
-    - kind: field
-      construct: cronJob.spec.concurrencyPolicy
-      reason: the abstraction does not select this field
-      location:
-        file: internal/controller/cronjob_controller.go
-        line: 444
+  unsupported: []

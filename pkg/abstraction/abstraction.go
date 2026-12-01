@@ -28,8 +28,9 @@ const (
 )
 
 var (
-	// TypeList is the ordered list of object identities a controller
-	// holds (ADR-0011); only locals take it.
+	// TypeList is the ordered list of object identities a controller holds
+	// as a local, or writes to a field such as status.active
+	// (ADR-0011). A list field has no value domain.
 	TypeList = expr.ListOfString
 	types    = map[string]bool{TypeString: true, TypeBool: true, TypeInt: true}
 	// Object ids and path elements carry no underscore so derived names
@@ -199,11 +200,14 @@ func (a Abstraction) Validate() error {
 			if err != nil {
 				return fmt.Errorf("%s: fields[%d]: %w", where, i, err)
 			}
-			if !types[f.Type] {
-				return fmt.Errorf("%s: field %s has unknown type %q; expected string, bool or int", where, key, f.Type)
+			if !types[f.Type] && f.Type != TypeList {
+				return fmt.Errorf("%s: field %s has unknown type %q; expected string, bool, int or list(string)", where, key, f.Type)
 			}
 			if paths[key] {
 				return fmt.Errorf("%s: field %s declared twice", where, key)
+			}
+			if f.Type == TypeList && len(r.ValueDomains[key]) > 0 {
+				return fmt.Errorf("%s: field %s is a list; the controller writes it, so it takes no value domain", where, key)
 			}
 			paths[key] = true
 		}

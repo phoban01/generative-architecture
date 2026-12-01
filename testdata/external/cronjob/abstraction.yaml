@@ -15,10 +15,20 @@ spec:
         # A *metav1.Time upstream. The model sees three instants: unset and
         # the two scheduled runs of the Job population below.
         - {path: [status, lastScheduleTime], type: string}
+        # The concurrency policy and the history limits drive the branches
+        # over the sorted Jobs.
+        - {path: [spec, concurrencyPolicy], type: string}
+        - {path: [spec, failedJobsHistoryLimit], type: int}
+        - {path: [spec, successfulJobsHistoryLimit], type: int}
+        # The running Jobs, as the identities of the Job population below.
+        - {path: [status, active], type: list(string)}
       valueDomains:
         spec.schedule: ['"*/1 * * * *"']
         spec.suspend: ['false', 'true']
         status.lastScheduleTime: ['""', '"2026-01-01T00:00:00Z"', '"2026-01-01T00:01:00Z"']
+        spec.concurrencyPolicy: ['"Allow"', '"Forbid"', '"Replace"']
+        spec.failedJobsHistoryLimit: ['1']
+        spec.successfulJobsHistoryLimit: ['1']
       identity:
         - [metadata, name]
     # The Jobs the controller creates. The controller names each Job
@@ -51,6 +61,7 @@ spec:
     # missed run is past its starting deadline.
     - {name: noMissedRun, type: bool}
     - {name: tooLate, type: bool}
+    - {name: hasDeadline, type: bool}
     # The Jobs sorted by state: lists of Job identities the loop over the
     # listed Jobs builds (ADR-0011).
     - {name: activeJobs, type: list(string)}
@@ -74,7 +85,7 @@ spec:
     maxInvocations: 4
   excludes:
     - the clock and schedule parsing; time is the instant domain above
-    - concurrencyPolicy, startingDeadlineSeconds and the history limits
+    - startingDeadlineSeconds; the deadline test is a choice
     - Job conditions; a Job runs while status.active is 1
     - the Job template
     - Kubernetes API errors and retries

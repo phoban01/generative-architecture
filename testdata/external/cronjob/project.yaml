@@ -41,6 +41,7 @@ spec:
       # clock itself is pure (ADR-0012).
       choices:
         missedRun.IsZero(): noMissedRun
+        cronJob.Spec.StartingDeadlineSeconds != nil: hasDeadline
         missedRun.Add(time.Duration(*cronJob.Spec.StartingDeadlineSeconds) * time.Second).Before(r.Now()): tooLate
         scheduledTimeForJob != nil: hasScheduledTime
         mostRecentTime == nil || mostRecentTime.Before(*scheduledTimeForJob): newer
@@ -64,3 +65,18 @@ spec:
           results: {job: whichRun, err: "false"}
         - statement: jobRef, err := ref.GetReference(r.Scheme, activeJob)
           results: {jobRef: activeJob, err: "false"}
+  # The CronJob exists with its declared schedule and no run recorded; the
+  # Jobs of both runs start absent, since the controller creates them.
+  initial:
+    cron.spec.schedule: '"*/1 * * * *"'
+    cron.spec.suspend: 'false'
+    cron.status.lastScheduleTime: '""'
+    cron.spec.concurrencyPolicy: '"Allow"'
+    cron.spec.failedJobsHistoryLimit: '1'
+    cron.spec.successfulJobsHistoryLimit: '1'
+    run1.scheduledAt: '"2026-01-01T00:00:00Z"'
+    run1.status.active: '0'
+    run1: absent
+    run2.scheduledAt: '"2026-01-01T00:01:00Z"'
+    run2.status.active: '0'
+    run2: absent

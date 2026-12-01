@@ -157,38 +157,57 @@ arch support: verification mode (--strict) refuses incomplete semantics: 26 unsu
 ]*kbatch.Job at internal/controller/cronjob_controller.go:163
 ```
 
-## 6. What fails closed
+## 6. What the declarations cover
 
 `testdata/external/cronjob` also has an abstraction document and a
-controller declaration in its `project.yaml`. With them in place, the
-fields they select are read further, and extraction still fails:
+controller declaration in its `project.yaml`. The abstraction selects the
+fields the logic reads, including a `list(string)` field for
+`status.active`, and declares the locals the decisions bind to. The
+controller declaration names the client effects, binds the decisions on
+the clock under `choices`, lists the clock under `pure`, and declares the
+schedule computation, the condition reader, the Job template and the
+object reference `outside` the model, with their results bound
+(ADR-0012, ADR-0013). With them in place the controller extracts and
+generates, in strict mode too:
 
 ```sh
 arch --strict extract
+arch --strict generate
 ```
 
 ```text
-arch extract: unsupported constructs: 2 found, listed in generated/support.yaml
+no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)
 ```
 
-Without an IR, the later commands refuse to run:
+`generated/` now holds the IR, the model, the process and the LikeC4
+workspace. `arch check` samples the model with Quint, and `arch render`
+draws it:
 
 ```sh
-arch generate
-arch check
-arch replay
+arch --strict check
 arch render
 ```
 
 ```text
-arch generate: generated/ir.yaml not found; arch extract failed closed on 2 unsupported constructs, listed in generated/support.yaml; first: field cronJob.Status.Active at internal/controller/cronjob_controller.go:232
-arch check: generated/ir.yaml not found; run arch extract and arch generate first
-arch replay: no traces match generated/traces/*.itf.json; run arch check first or pass --traces
-arch render: no workspace in generated/likec4; run arch generate first
+check passed (strict mode): 40 traces, 2400 transitions, 0 findings
+rendered generated/likec4 into generated/site with LikeC4 1.59.4
 ```
 
-`testdata/external/cronjob/report.yaml` records this run as an `incomplete`
-`VerificationReport` with only unsupported findings.
+Replay stays out: the model's decisions are choices the environment makes,
+and the replay injects no clock to make the implementation follow them.
+`arch replay` records that as one unsupported finding and reports the run
+as incomplete:
+
+```sh
+arch replay
+```
+
+```text
+replay incomplete (inventory mode): 40 traces, 2400 transitions, 1 findings, 1 unsupported
+```
+
+`testdata/external/cronjob/report.yaml` records the pipeline up to that
+point as an `incomplete` `VerificationReport` with that one finding.
 
 ## 7. Write a boundary model when extraction is not possible
 

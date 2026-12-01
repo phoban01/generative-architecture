@@ -83,3 +83,19 @@ func TestOutsideResultsAreChecked(t *testing.T) {
 		t.Fatalf("got %v, want the undefined result diagnostic", err)
 	}
 }
+
+// A dereference of an outside result lowers to its bound expression.
+func TestOutsideResultDereference(t *testing.T) {
+	l := loadFixture(t, "./pkg/goflow/testdata/typed", "Reconciler", "Count")
+	opts := Options{
+		Outside: map[string]OutsideStatement{"c, _ := r.counter(db)": {Results: map[string]expr.Expression{"c": "3"}}},
+		Returns: []Return{{Type: "int"}},
+	}
+	p, err := ExtractTyped(l, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Nodes) != 1 || p.Nodes[p.Entry].Expression != "3" {
+		t.Fatalf("nodes %+v", p.Nodes)
+	}
+}

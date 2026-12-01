@@ -1,0 +1,25 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: listfield
+spec:
+  resources:
+    - gvk: {group: "", version: v1, kind: Secret}
+      objects:
+        - {id: s1, namespace: demo, name: s1}
+        - {id: s2, namespace: demo, name: s2}
+      identity:
+        - [metadata, name]
+    - gvk: {group: "", version: v1, kind: ServiceAccount}
+      objects:
+        - {id: account, namespace: demo, name: default}
+      fields:
+        # The references the controller writes: a list of Secret identities.
+        - {path: [secrets], type: list(string)}
+      identity:
+        - [metadata, name]
+  bounds:
+    maxObjectsPerResource: 2
+    maxInvocations: 3
+  excludes:
+    - delete

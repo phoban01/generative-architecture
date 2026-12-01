@@ -358,14 +358,16 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 		t.Fatalf("arch --strict support: %v", err)
 	}
 
-	// Section 6 with the committed project and abstraction. The
-	// abstraction selects spec.suspend and status.lastScheduleTime, so
-	// the frontend reads further on their lines.
+	// Section 6 with the committed project and abstraction: the controller
+	// extracts and generates in strict mode, the model checks where Quint
+	// is installed, renders where LikeC4 is, and replay stays out for want
+	// of an adapter (ADR-0012, ADR-0013).
 	for _, name := range []string{projectFile, "abstraction.yaml"} {
 		copyTree(t, filepath.Join(src, name), filepath.Join(dir, name))
 	}
-	_, _, err = w.arch("arch --strict extract")
-	wantErr(err, "arch extract: unsupported constructs: 2 found, listed in generated/support.yaml")
+	if _, _, err = w.arch("arch --strict extract"); err != nil {
+		t.Fatalf("arch --strict extract: %v", err)
+	}
 	got, err := os.ReadFile(filepath.Join(generatedDir, supportFile))
 	if err != nil {
 		t.Fatal(err)
@@ -377,14 +379,41 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("the report with the committed project differs from the committed one:\n%s", got)
 	}
-	for _, c := range []struct{ command, msg string }{
-		{"arch generate", "arch generate: generated/ir.yaml not found; arch extract failed closed on 2 unsupported constructs, listed in generated/support.yaml; first: field cronJob.Status.Active at internal/controller/cronjob_controller.go:232"},
-		{"arch check", "arch check: generated/ir.yaml not found; run arch extract and arch generate first"},
-		{"arch replay", "arch replay: no traces match generated/traces/*.itf.json; run arch check first or pass --traces"},
-		{"arch render", "arch render: no workspace in generated/likec4; run arch generate first"},
-	} {
-		_, _, err = w.arch(c.command)
-		wantErr(err, c.msg)
+	stdout, stderr, err := w.arch("arch --strict generate")
+	const noAdapter = "no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)"
+	if err != nil || !strings.Contains(stdout+stderr, noAdapter) {
+		t.Fatalf("arch --strict generate: %v\n%s%s", err, stdout, stderr)
+	}
+	for _, name := range []string{irFile, specFile, "Model.qnt", "process.yaml"} {
+		if _, err := os.Stat(filepath.Join(generatedDir, name)); err != nil {
+			t.Fatalf("arch generate wrote no %s: %v", name, err)
+		}
+	}
+	checked := false
+	if os.Getenv("QUINT_BIN") == "" {
+		w.skip("arch --strict check", "QUINT_BIN unset")
+	} else {
+		stdout, stderr, err = w.arch("arch --strict check")
+		if err != nil || !strings.Contains(stdout, "check passed (strict mode)") {
+			t.Fatalf("arch --strict check: %v\n%s%s", err, stdout, stderr)
+		}
+		checked = true
+	}
+	if os.Getenv("LIKEC4_BIN") == "" {
+		w.skip("arch render", "LIKEC4_BIN unset")
+	} else {
+		stdout, stderr, err = w.arch("arch render")
+		if err != nil || !strings.HasPrefix(stdout, "rendered ") {
+			t.Fatalf("arch render: %v\n%s%s", err, stdout, stderr)
+		}
+	}
+	if !checked {
+		w.skip("arch replay", "no traces without arch check")
+	} else {
+		stdout, stderr, _ = w.arch("arch replay")
+		if !strings.Contains(stdout, "replay incomplete (inventory mode): 40 traces, 2400 transitions, 1 findings, 1 unsupported") {
+			t.Fatalf("arch replay:\n%s%s", stdout, stderr)
+		}
 	}
 
 	w.matches(guide)
