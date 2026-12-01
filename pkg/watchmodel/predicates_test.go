@@ -54,6 +54,8 @@ func TestPredicates(t *testing.T) {
 		{"not, status update", []string{"not(generationChanged)"}, []string{"createChild", "deliverChild", "updateChild", "deliverChild"}, true},
 		{"not, create", []string{"not(generationChanged)"}, []string{"createChild", "deliverChild"}, false},
 		{"nested", []string{"or(generationChanged, and(resourceVersionChanged, not(generationChanged)))"}, append(created, "updateChild", "deliverChild"), true},
+		{"pass, status update", []string{"pass"}, append(created, "updateChild", "deliverChild"), true},
+		{"and with pass, status update", []string{"and(pass, generationChanged)"}, append(created, "updateChild", "deliverChild"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check(t, run(t, predicateSpec(t, tc.predicates...), tc.actions...), map[string]any{queued: tc.want})

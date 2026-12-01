@@ -18,6 +18,12 @@ import (
 // bindings for runtime GVKs are those of ExtractWithGVKs, which keeps the
 // text-mode path for raw source.
 func ExtractLoaded(l goflow.Loaded, resources, bindings map[string]effect.Resource) (Result, error) {
+	return ExtractDeclared(l, resources, bindings, Declarations{})
+}
+
+// ExtractDeclared is ExtractLoaded with the predicates and map functions a
+// controller declaration summarizes (see Declarations).
+func ExtractDeclared(l goflow.Loaded, resources, bindings map[string]effect.Resource, decl Declarations) (Result, error) {
 	if l.Package == nil || l.Package.TypesInfo == nil || l.Package.Fset == nil || l.File == nil {
 		return Result{}, fmt.Errorf("ExtractLoaded requires a package with type information")
 	}
@@ -47,7 +53,7 @@ func ExtractLoaded(l goflow.Loaded, resources, bindings map[string]effect.Resour
 		}
 		return constant.StringVal(tv.Value), true
 	}
-	return extract(l.Package.Fset, l.File, l.Func, source, receiver, method, imports(l.File, info), resolve, stringConstant, resources, bindings)
+	return extract(l.Package.Fset, l.File, l.Func, source, receiver, method, imports(l.File, info), resolve, stringConstant, resources, bindings, decl)
 }
 
 // imports maps the package names in scope in f to their import paths, as

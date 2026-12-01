@@ -553,3 +553,82 @@ func TestBuildThenWatch(t *testing.T) {
 		t.Fatalf("builder local rules %+v", result.Rules)
 	}
 }
+
+// declaredSetup is a setup in the Cluster API shape whose predicates and
+// map functions the controller declaration summarizes: a library predicate
+// with a logger argument, a library map function, and a map function bound
+// to a local from a receiver method.
+const declaredSetup = `package demo
+
+import (
+	context "context"
+
+	apiv1 "github.com/phoban01/generative-architecture/examples/database/api/v1alpha1"
+	ctrl "sigs.k8s.io/controller-runtime"
+	client "sigs.k8s.io/controller-runtime/pkg/client"
+	controller "sigs.k8s.io/controller-runtime/pkg/controller"
+	handler "sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	source "sigs.k8s.io/controller-runtime/pkg/source"
+	predicates "sigs.k8s.io/cluster-api/util/predicates"
+	util "sigs.k8s.io/cluster-api/util"
+)
+
+type DeclaredReconciler struct{ client.Client }
+
+func (r *DeclaredReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options) error {
+	log := logf.FromContext(ctx)
+	instances := r.instancesOf(log)
+	c, err := ctrl.NewControllerManagedBy(mgr).
+		WithOptions(options).
+		For(&apiv1.Database{}).
+		Watches(&apiv1.DatabaseInstance{}, handler.EnqueueRequestsFromMapFunc(instances)).
+		WithEventFilter(predicates.ResourceHasFilterLabel(mgr.GetScheme(), log.GetLogger(), r.WatchFilterValue)).
+		Build(r)
+	if err != nil {
+		return err
+	}
+	return c.Watch(source.Kind[client.Object](mgr.GetCache(), &apiv1.DatabaseInstance{},
+		handler.EnqueueRequestsFromMapFunc(util.ClusterToInfrastructureMapFunc(ctx, apiv1.GroupVersion.WithKind("Database"), mgr.GetClient(), &apiv1.Database{})),
+		predicates.ClusterUnpaused(mgr.GetScheme(), log.GetLogger())))
+}
+`
+
+func TestDeclaredPredicatesAndMappings(t *testing.T) {
+	_, resources := fixture(t)
+	decl := watchgen.Declarations{
+		Predicates: map[string]string{
+			"sigs.k8s.io/cluster-api/util/predicates.ResourceHasFilterLabel": "pass",
+			"sigs.k8s.io/cluster-api/util/predicates.ClusterUnpaused":        "generationChanged",
+		},
+		Mappings: map[string]string{
+			"sigs.k8s.io/cluster-api/util.ClusterToInfrastructureMapFunc": "field:Spec.InfrastructureRef.Name",
+			"r.instancesOf": "field:Spec.DatabaseName",
+		},
+	}
+	result, err := watchgen.ExtractText([]byte(declaredSetup), "DeclaredReconciler", "SetupWithManager", resources, nil, decl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rules) != 3 {
+		t.Fatalf("rules %+v", result.Rules)
+	}
+	bound, raw := result.Rules[1], result.Rules[2]
+	if strings.Join(bound.NamePath, ".") != "Spec.DatabaseName" || strings.Join(raw.NamePath, ".") != "Spec.InfrastructureRef.Name" {
+		t.Fatalf("declared mappings %+v %+v", bound, raw)
+	}
+	if strings.Join(raw.Predicates, ",") != "generationChanged,pass" || strings.Join(result.Rules[0].Predicates, ",") != "pass" {
+		t.Fatalf("declared predicates %v %v", raw.Predicates, result.Rules[0].Predicates)
+	}
+	ir := result.IR("declared", "wiring.go")
+	if ir[2].Mapping.Kind != "field" || strings.Join(ir[2].Mapping.FieldPath, ".") != "Spec.InfrastructureRef.Name" {
+		t.Fatalf("IR mapping %+v", ir[2].Mapping)
+	}
+	// Without the declarations the predicate and the map functions fail.
+	if _, err := watchgen.ExtractText([]byte(declaredSetup), "DeclaredReconciler", "SetupWithManager", resources, nil, watchgen.Declarations{}); err == nil {
+		t.Fatal("undeclared predicates and mappings accepted")
+	}
+	if _, err := watchgen.ExtractText([]byte(declaredSetup), "DeclaredReconciler", "SetupWithManager", resources, nil, watchgen.Declarations{Predicates: decl.Predicates, Mappings: map[string]string{"r.instancesOf": "list", "sigs.k8s.io/cluster-api/util.ClusterToInfrastructureMapFunc": "self"}}); err == nil {
+		t.Fatal("an unsupported mapping summary was accepted")
+	}
+}

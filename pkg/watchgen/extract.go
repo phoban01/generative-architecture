@@ -58,6 +58,12 @@ func Extract(source []byte, receiver, method string, resources map[string]effect
 // map gives exact GVKs for runtime expressions such as r.InfraGVK; unresolved
 // discovery values fail rather than silently dropping a watch from the model.
 func ExtractWithGVKs(source []byte, receiver, method string, resources, bindings map[string]effect.Resource) (Result, error) {
+	return ExtractText(source, receiver, method, resources, bindings, Declarations{})
+}
+
+// ExtractText is ExtractWithGVKs with the predicates and map functions a
+// controller declaration summarizes (see Declarations).
+func ExtractText(source []byte, receiver, method string, resources, bindings map[string]effect.Resource, decl Declarations) (Result, error) {
 	out := Result{SourceSHA256: goflow.Hash(source)}
 	fs := token.NewFileSet()
 	f, err := parser.ParseFile(fs, "wiring.go", source, parser.ParseComments)
@@ -85,7 +91,7 @@ func ExtractWithGVKs(source []byte, receiver, method string, resources, bindings
 		path, ok := imports[id.Name]
 		return path, ok
 	}
-	return extract(fs, f, goflow.FindMethod(f, receiver, method), source, receiver, method, imports, resolve, fileConstant(f), resources, bindings)
+	return extract(fs, f, goflow.FindMethod(f, receiver, method), source, receiver, method, imports, resolve, fileConstant(f), resources, bindings, decl)
 }
 
 // fileConstant resolves a string literal, or the name of a string constant
@@ -128,7 +134,7 @@ func fileConstant(f *ast.File) func(ast.Expr) (string, bool) {
 // names to import paths and resolve maps a package identifier to its import
 // path: by name in text mode, by symbol in the loaded path. constant
 // resolves a string constant expression to its value.
-func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, receiver, method string, imports map[string]string, resolve func(*ast.Ident) (string, bool), constant func(ast.Expr) (string, bool), resources, bindings map[string]effect.Resource) (Result, error) {
+func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, receiver, method string, imports map[string]string, resolve func(*ast.Ident) (string, bool), constant func(ast.Expr) (string, bool), resources, bindings map[string]effect.Resource, decl Declarations) (Result, error) {
 	out := Result{SourceSHA256: goflow.Hash(source)}
 	if fn == nil || fn.Body == nil || len(fn.Body.List) == 0 {
 		return out, diag(fs, f.Name, "method", fmt.Sprintf("expected a builder return in %s.%s", receiver, method))
@@ -187,7 +193,7 @@ func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, re
 		id, ok := e.(*ast.Ident)
 		return ok && id.Name == name && name != "_"
 	}
-	pre, err := readPreamble(fs, shape.preamble, qualified, resources, bindings, receiverName, managerName)
+	pre, err := readPreamble(fs, shape.preamble, qualified, resources, bindings, receiverName, managerName, decl)
 	if err != nil {
 		return out, err
 	}
@@ -230,6 +236,12 @@ func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, re
 	// Filter functions (Funcs, NewPredicateFuncs) carry Go code and fail.
 	var parsePredicate func(ast.Expr) (string, error)
 	parsePredicate = func(e ast.Expr) (string, error) {
+		if call, ok := e.(*ast.CallExpr); ok {
+			// A predicate the controller declaration summarizes (ADR-0014).
+			if summary, ok := decl.predicate(call, qualified); ok {
+				return summary, nil
+			}
+		}
 		if call, ok := e.(*ast.CallExpr); ok {
 			name := qualified(call.Fun)
 			if call.Ellipsis.IsValid() || !strings.HasPrefix(name, "sigs.k8s.io/controller-runtime/pkg/predicate.") {
@@ -336,7 +348,28 @@ func extract(fs *token.FileSet, f *ast.File, fn *ast.FuncDecl, source []byte, re
 			}
 			m := mapper{fs: fs, f: f, imports: imports, qualified: qualified, constant: constant, resources: resources}
 			switch arg := h.Args[0].(type) {
+			case *ast.CallExpr:
+				// A map function the controller declaration summarizes, such as
+				// util.ClusterToInfrastructureMapFunc(...) or r.mapper(log).
+				summary, ok := decl.mapping(arg, qualified)
+				if !ok {
+					return diag(fs, arg, "handler", "undeclared map function "+decl.key(arg, qualified)+"; declare it under mappings")
+				}
+				if err := applyMapping(rule, primaryResource, primary, summary); err != nil {
+					return diag(fs, arg, "handler", err.Error())
+				}
+				return nil
 			case *ast.Ident:
+				if call, bound := pre.mappings[arg.Name]; bound {
+					summary, ok := decl.mapping(call, qualified)
+					if !ok {
+						return diag(fs, arg, "handler", "undeclared map function "+decl.key(call, qualified)+"; declare it under mappings")
+					}
+					if err := applyMapping(rule, primaryResource, primary, summary); err != nil {
+						return diag(fs, arg, "handler", err.Error())
+					}
+					return nil
+				}
 				m.fn = goflow.FindMethod(f, "", arg.Name)
 				rule.Mapping = arg.Name
 			case *ast.SelectorExpr:

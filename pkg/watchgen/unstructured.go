@@ -30,7 +30,9 @@ type preamble struct {
 	// whose chain Build(r) completes later.
 	builders map[string]ast.Expr
 	// loggers are logger locals, log := logf.FromContext(ctx).
-	loggers   map[string]bool
+	loggers map[string]bool
+	// mappings are map-function locals, m := r.mapper(log), by name.
+	mappings  map[string]*ast.CallExpr
 	summaries []Summary
 }
 
@@ -46,8 +48,8 @@ const unstructuredType = "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured.Unst
 // unsupported: arbitrary setup control flow is not erased. Each unsupported
 // statement gets its own diagnostic, and the check goes on with the next
 // statement, so the report lists every preamble gap at once.
-func readPreamble(fs *token.FileSet, stmts []ast.Stmt, qualified func(ast.Expr) string, resources, bindings map[string]effect.Resource, receiver, manager string) (preamble, error) {
-	pre := preamble{objects: map[string]effect.Resource{}, typed: map[string]string{}, builders: map[string]ast.Expr{}, loggers: map[string]bool{}}
+func readPreamble(fs *token.FileSet, stmts []ast.Stmt, qualified func(ast.Expr) string, resources, bindings map[string]effect.Resource, receiver, manager string, decl Declarations) (preamble, error) {
+	pre := preamble{objects: map[string]effect.Resource{}, typed: map[string]string{}, builders: map[string]ast.Expr{}, loggers: map[string]bool{}, mappings: map[string]*ast.CallExpr{}}
 	var ds []*goflow.Diagnostic
 	declared := func(name *ast.Ident) bool {
 		_, isObject := pre.objects[name.Name]
@@ -93,6 +95,16 @@ func readPreamble(fs *token.FileSet, stmts []ast.Stmt, qualified func(ast.Expr) 
 				pre.builders[name.Name] = assign.Rhs[0]
 			}
 			continue
+		}
+		if call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr); ok {
+			if _, isMapping := decl.mapping(call, qualified); isMapping {
+				// A map function bound to a local before the chain.
+				i++
+				if !declared(name) {
+					pre.mappings[name.Name] = call
+				}
+				continue
+			}
 		}
 		if isLoggerCall(assign.Rhs[0], qualified) {
 			i++

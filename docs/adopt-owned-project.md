@@ -317,6 +317,10 @@ spec:
   whole-object merge patch with no version precondition. `operation` alone
   declares a helper method whose object is its argument, such as the
   Cluster API patch helper's `Patch(ctx, obj)`.
+- `predicates` and `mappings` summarize the predicates and map functions
+  of `SetupWithManager` the watch extractor cannot read, by call: a
+  predicate maps to `pass`, a standard predicate or a composition, and a
+  map function to `self`, `owner` or `field:<Go path>` (ADR-0014).
 - `objectKeys` and `locals` map Go key fields and object locals to
   abstraction objects and locals. A Go local of basic type with the name
   of a declared abstraction local is that local: a counter of type `int`,

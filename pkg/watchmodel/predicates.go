@@ -119,6 +119,9 @@ func (p *predicateParser) leaf(name string) (string, error) {
 	switch name {
 	case "generationChanged":
 		counter = GenerationVar(p.r.gvk)
+	case "pass":
+		// A declared predicate that passes every event (ADR-0014).
+		return "true", nil
 	case "resourceVersionChanged":
 		counter = ResourceVersionVar(p.r.gvk)
 	case "":

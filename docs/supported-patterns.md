@@ -100,6 +100,25 @@ unstructured objects, receiver defaults and index registrations documented
 under watchgen. Anything else in the preamble or after `Build`, such as a
 watch added inside an `if`, is a located diagnostic.
 
+A predicate or map function the extractor cannot read is declared on the
+controller. `predicates` maps a call, the qualified symbol of a package
+function or the function expression of a receiver method as `gofmt` prints
+it, to a summary: `pass`, a standard predicate such as `generationChanged`,
+or a composition. `mappings` maps a map function call, or the call a local
+is bound to before the chain, to `self`, `owner` or `field:<Go path>`:
+
+```yaml
+predicates:
+  sigs.k8s.io/cluster-api/util/predicates.ResourceHasFilterLabel: pass
+  sigs.k8s.io/cluster-api/util/predicates.ClusterUnpaused: pass
+mappings:
+  sigs.k8s.io/cluster-api/util.ClusterToInfrastructureMapFunc: field:Spec.InfrastructureRef.Name
+  r.requeueAWSClusterForUnpausedCluster: self
+```
+
+A declared predicate is `declared` evidence: `pass` lets every event through,
+which over-approximates a filter the model cannot read.
+
 ### Map functions
 
 `Watches(&T{}, handler.EnqueueRequestsFromMapFunc(f))` accepts a package

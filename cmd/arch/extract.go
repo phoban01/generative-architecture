@@ -129,7 +129,11 @@ func extractController(p project.Project, c ir.Controller, cat *catalog.Catalog,
 	} else if setup, ok := sibling(l, c.Receiver, "SetupWithManager"); !ok {
 		support.Unsupported = append(support.Unsupported, report.Item{Kind: "setup", Construct: c.ID, Reason: "SetupWithManager is not declared in the package of Reconcile", Location: loc})
 	} else {
-		watches, setupItems, err := extractWatches(setup, c, cat)
+		var declared watchgen.Declarations
+		if d, ok := p.Spec.Controller(c.Receiver); ok {
+			declared = watchgen.Declarations{Predicates: d.Predicates, Mappings: d.Mappings}
+		}
+		watches, setupItems, err := extractWatches(setup, c, cat, declared)
 		if ds, ok := goflow.AsDiagnostics(err); ok {
 			for _, d := range ds {
 				d.File = relative(p.Root, d.File)
@@ -162,12 +166,12 @@ func extractController(p project.Project, c ir.Controller, cat *catalog.Catalog,
 
 // extractWatches converts the builder chain of a loaded SetupWithManager
 // into IR watches.
-func extractWatches(l goflow.Loaded, c ir.Controller, cat *catalog.Catalog) ([]ir.Watch, []watchgen.Summary, error) {
+func extractWatches(l goflow.Loaded, c ir.Controller, cat *catalog.Catalog, decl watchgen.Declarations) ([]ir.Watch, []watchgen.Summary, error) {
 	resources, err := watchedResources(l, cat)
 	if err != nil {
 		return nil, nil, err
 	}
-	result, err := watchgen.ExtractLoaded(l, resources, nil)
+	result, err := watchgen.ExtractDeclared(l, resources, nil, decl)
 	if err != nil {
 		return nil, nil, err
 	}

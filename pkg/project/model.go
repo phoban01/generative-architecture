@@ -62,6 +62,15 @@ type Controller struct {
 	// awsCluster local (ADR-0015). Field reads, writes and calls through
 	// the selection lower as if they named the local.
 	Aliases map[string]string `yaml:"aliases,omitempty"`
+	// Predicates summarizes the predicates of SetupWithManager the watch
+	// extractor cannot read, by call: the qualified symbol of a package
+	// function or the function expression of a receiver method as gofmt
+	// prints it, mapped to pass, a standard predicate or a composition
+	// (ADR-0014).
+	Predicates map[string]string `yaml:"predicates,omitempty"`
+	// Mappings summarizes map functions the same way, mapped to self, owner
+	// or field:<Go path>.
+	Mappings map[string]string `yaml:"mappings,omitempty"`
 	// Outside lists the statements the model does not read, by their text
 	// as gofmt prints it, with the model expressions their result locals
 	// lower to (ADR-0013).
@@ -178,6 +187,16 @@ func (s Spec) validateModel() error {
 		for local, name := range c.Locals {
 			if !strings.Contains(local, ".") || !identifier.MatchString(name) {
 				return fmt.Errorf("%s: local %q must be <go local>.<json path> and map to an identifier, got %q", at, local, name)
+			}
+		}
+		for call, summary := range c.Predicates {
+			if strings.TrimSpace(call) == "" || strings.TrimSpace(summary) == "" {
+				return fmt.Errorf("%s: predicate %q must map a call to a summary, got %q", at, call, summary)
+			}
+		}
+		for call, summary := range c.Mappings {
+			if strings.TrimSpace(call) == "" || summary != "self" && summary != "owner" && !strings.HasPrefix(summary, "field:") {
+				return fmt.Errorf("%s: mapping %q must map a call to self, owner or field:<Go path>, got %q", at, call, summary)
 			}
 		}
 		for selection, local := range c.Aliases {
