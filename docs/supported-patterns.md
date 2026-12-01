@@ -161,6 +161,7 @@ branches, assignments, `switch` and early returns, the frontend reads:
 | A call the controller declaration lists under `pure`, such as `r.Now()` through an embedded `Clock` | no model effect; it may sit inside a log statement and as a statement adds no node |
 | A package the controller declaration lists under `logging`, such as a project logger wrapper; `klog` helpers such as `klog.KObj` inside a log value | logging call; the statement adds no node and a local of its types is a logger local |
 | An error constructor in an error position: `fmt.Errorf`, `errors.New`, `errors.Join`, and `New`, `Errorf`, `Wrap`, `Wrapf`, `WithStack`, `WithMessage` of `github.com/pkg/errors` | an error value: a new error is present (`fmt.Errorf` is never nil), a wrapper carries the summarized error it wraps, a join is the disjunction of its summarized errors |
+| `return r.reconcileNormal(ctx, scope)`: a return whose one result is a call of a method on the receiver, declared in the package with the results of `Reconcile` | the method body inlines at the return with its parameters bound to the arguments; its returns are returns of `Reconcile`; a recursive tail call is a diagnostic |
 | `resource.MustParse("10")` and `resource.NewQuantity` with constant arguments | an opaque quantity value |
 | `"db" + "-credentials"` with constant operands | a string constant |
 | A slice or struct literal assigned to a field that no abstraction selects, such as a Job's containers | a write without a model value |

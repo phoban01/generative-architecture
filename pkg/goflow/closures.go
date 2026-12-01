@@ -25,6 +25,11 @@ type inlineFrame struct {
 	targets []string
 	next    int
 	call    *ast.CallExpr
+	// tail marks an inlined receiver method called in a return statement
+	// (see tailcall.go): its returns are returns of the extracted method,
+	// and decl is its declaration, kept to refuse recursion.
+	tail bool
+	decl *ast.FuncDecl
 }
 
 // closureStatement handles the two statements of a local closure: its

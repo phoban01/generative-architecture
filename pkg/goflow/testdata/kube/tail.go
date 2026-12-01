@@ -1,0 +1,32 @@
+package kube
+
+import (
+	"context"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+)
+
+// Tail hands the reconcile to a method of the receiver in its return.
+func (r *Reconciler) Tail(ctx context.Context, cm *corev1.ConfigMap, ready bool) (reconcile.Result, error) {
+	if ready {
+		return r.finish(ctx, cm)
+	}
+	return r.tail(ctx, cm, ready)
+}
+
+func (r *Reconciler) tail(ctx context.Context, obj *corev1.ConfigMap, done bool) (reconcile.Result, error) {
+	if done {
+		return reconcile.Result{}, nil
+	}
+	return reconcile.Result{}, r.read(ctx, obj)
+}
+
+func (r *Reconciler) finish(ctx context.Context, cm *corev1.ConfigMap) (reconcile.Result, error) {
+	return reconcile.Result{}, nil
+}
+
+// Recurse calls itself in its return.
+func (r *Reconciler) Recurse(ctx context.Context, cm *corev1.ConfigMap) (reconcile.Result, error) {
+	return r.Recurse(ctx, cm)
+}

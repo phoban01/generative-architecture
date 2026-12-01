@@ -96,18 +96,372 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 201
-    - kind: return
-      construct: return r.reconcileDelete(ctx, clusterScope)
-      reason: unsupported return arity 1; expected 2
+    - kind: expression
+      construct: controllerutil.ContainsFinalizer(clusterScope.AWSCluster, infrav1.ClusterFinalizer)
+      reason: unsupported Go expression
       location:
         file: controllers/awscluster_controller.go
-        line: 202
-    - kind: return
-      construct: return r.reconcileNormal(ctx, clusterScope)
-      reason: unsupported return arity 1; expected 2
+        line: 210
+    - kind: call
+      construct: clusterScope.Info("No finalizer on AWSCluster, skipping deletion reconciliation")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Info; declare it as a client operation or an external effect
       location:
         file: controllers/awscluster_controller.go
-        line: 206
+        line: 211
+    - kind: call
+      construct: clusterScope.Info("Reconciling AWSCluster delete")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 215
+    - kind: call
+      construct: numDependencies, err := r.dependencyCount(ctx, clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.dependencyCount; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 217
+    - kind: call
+      construct: clusterScope.Error(err, "error getting AWSCluster dependencies")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 219
+    - kind: identifier
+      construct: numDependencies
+      reason: unbound local variable numDependencies
+      location:
+        file: controllers/awscluster_controller.go
+        line: 223
+    - kind: call
+      construct: clusterScope.Info("AWSCluster cluster still has dependencies - requeue needed", "dependencyCount", numDependencies)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 224
+    - kind: call
+      construct: clusterScope.Info("AWSCluster has no dependent CAPI resources, proceeding with its deletion")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 228
+    - kind: call
+      construct: ec2svc := r.getEC2Service(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getEC2Service; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 230
+    - kind: call
+      construct: elbsvc := r.getELBService(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getELBService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 231
+    - kind: call
+      construct: networkSvc := r.getNetworkService(*clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getNetworkService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 232
+    - kind: call
+      construct: sgService := r.getSecurityGroupService(*clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getSecurityGroupService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 233
+    - kind: call
+      construct: s3Service := s3.NewService(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/s3.NewService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 234
+    - kind: expression
+      construct: feature.Gates.Enabled(feature.EventBridgeInstanceState)
+      reason: unsupported Go expression
+      location:
+        file: controllers/awscluster_controller.go
+        line: 236
+    - kind: call
+      construct: instancestateSvc := instancestate.NewService(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/instancestate.NewService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 237
+    - kind: call
+      construct: err := instancestateSvc.DeleteEC2Events(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/instancestate.Service.DeleteEC2Events; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 238
+    - kind: call
+      construct: 'clusterScope.Error(err, "non-fatal: failed to delete EventBridge notifications")'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 240
+    - kind: assign
+      construct: allErrs := []error{}
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 251
+    - kind: call
+      construct: err := s3Service.DeleteBucket(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/s3.Service.DeleteBucket; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 253
+    - kind: assign
+      construct: allErrs = append(allErrs, errors.Wrapf(err, "error deleting S3 Bucket"))
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 254
+    - kind: call
+      construct: err := elbsvc.DeleteLoadbalancers(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.ELBInterface.DeleteLoadbalancers; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 257
+    - kind: assign
+      construct: allErrs = append(allErrs, errors.Wrapf(err, "error deleting load balancers"))
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 258
+    - kind: call
+      construct: err := ec2svc.DeleteBastion()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.EC2Interface.DeleteBastion; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 261
+    - kind: assign
+      construct: allErrs = append(allErrs, errors.Wrapf(err, "error deleting bastion"))
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 262
+    - kind: call
+      construct: err := sgService.DeleteSecurityGroups()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.SecurityGroupInterface.DeleteSecurityGroups; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 265
+    - kind: assign
+      construct: allErrs = append(allErrs, errors.Wrap(err, "error deleting security groups"))
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 266
+    - kind: field
+      construct: r.ExternalResourceGC
+      reason: unmapped field r.ExternalResourceGC
+      location:
+        file: controllers/awscluster_controller.go
+        line: 269
+    - kind: call
+      construct: gcSvc := gc.NewService(clusterScope, gc.WithGCStrategy(r.AlternativeGCStrategy))
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/gc.NewService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 270
+    - kind: identifier
+      construct: gcErr
+      reason: unbound local variable gcErr
+      location:
+        file: controllers/awscluster_controller.go
+        line: 271
+    - kind: assign
+      construct: 'allErrs = append(allErrs, fmt.Errorf("failed delete reconcile for gc service: %w", gcErr))'
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 272
+    - kind: call
+      construct: err := networkSvc.DeleteNetwork(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.NetworkInterface.DeleteNetwork; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 276
+    - kind: assign
+      construct: allErrs = append(allErrs, errors.Wrap(err, "error deleting network"))
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 277
+    - kind: identifier
+      construct: allErrs
+      reason: unbound local variable allErrs
+      location:
+        file: controllers/awscluster_controller.go
+        line: 280
+    - kind: call
+      construct: kerrors.NewAggregate(allErrs)
+      reason: unsummarized call to k8s.io/apimachinery/pkg/util/errors.NewAggregate; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 281
+    - kind: call
+      construct: controllerutil.RemoveFinalizer(clusterScope.AWSCluster, infrav1.ClusterFinalizer)
+      reason: unsummarized call to sigs.k8s.io/controller-runtime/pkg/controller/controllerutil.RemoveFinalizer; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 285
+    - kind: call
+      construct: clusterScope.Info("Reconciling AWSCluster")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Info; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 333
+    - kind: assign
+      construct: awsCluster := clusterScope.AWSCluster
+      reason: unsupported Go statement
+      location:
+        file: controllers/awscluster_controller.go
+        line: 335
+    - kind: expression
+      construct: controllerutil.AddFinalizer(awsCluster, infrav1.ClusterFinalizer)
+      reason: unsupported Go expression
+      location:
+        file: controllers/awscluster_controller.go
+        line: 338
+    - kind: call
+      construct: err := clusterScope.PatchObject()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.PatchObject; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 340
+    - kind: call
+      construct: ec2Service := r.getEC2Service(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getEC2Service; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 345
+    - kind: call
+      construct: networkSvc := r.getNetworkService(*clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getNetworkService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 346
+    - kind: call
+      construct: sgService := r.getSecurityGroupService(*clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getSecurityGroupService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 347
+    - kind: call
+      construct: s3Service := s3.NewService(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/s3.NewService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 348
+    - kind: call
+      construct: err := networkSvc.ReconcileNetwork()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.NetworkInterface.ReconcileNetwork; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 350
+    - kind: call
+      construct: clusterScope.Error(err, "failed to reconcile network")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 351
+    - kind: call
+      construct: err := sgService.ReconcileSecurityGroups()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.SecurityGroupInterface.ReconcileSecurityGroups; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 355
+    - kind: call
+      construct: clusterScope.Error(err, "failed to reconcile security groups")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 356
+    - kind: call
+      construct: v1beta1conditions.MarkFalse(awsCluster, infrav1.ClusterSecurityGroupsReadyCondition, infrav1.ClusterSecurityGroupReconciliationFailedReason, infrautilconditions.ErrorConditionAfterInit(clusterScope.ClusterObj()), "%s", err.Error())
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkFalse; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 357
+    - kind: call
+      construct: err := ec2Service.ReconcileBastion()
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services.EC2Interface.ReconcileBastion; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 361
+    - kind: call
+      construct: v1beta1conditions.MarkFalse(awsCluster, infrav1.BastionHostReadyCondition, infrav1.BastionHostFailedReason, infrautilconditions.ErrorConditionAfterInit(clusterScope.ClusterObj()), "%s", err.Error())
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkFalse; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 362
+    - kind: call
+      construct: clusterScope.Error(err, "failed to reconcile bastion host")
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 363
+    - kind: expression
+      construct: feature.Gates.Enabled(feature.EventBridgeInstanceState)
+      reason: unsupported Go expression
+      location:
+        file: controllers/awscluster_controller.go
+        line: 367
+    - kind: call
+      construct: instancestateSvc := instancestate.NewService(clusterScope)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/instancestate.NewService; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 368
+    - kind: call
+      construct: err := instancestateSvc.ReconcileEC2Events(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/instancestate.Service.ReconcileEC2Events; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 369
+    - kind: call
+      construct: 'clusterScope.Error(err, "non-fatal: failed to set up EventBridge")'
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.ClusterScope.Error; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 371
+    - kind: identifier
+      construct: requeueAfter
+      reason: unbound local variable requeueAfter
+      location:
+        file: controllers/awscluster_controller.go
+        line: 377
+    - kind: call
+      construct: err := s3Service.ReconcileBucket(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/s3.Service.ReconcileBucket; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 381
+    - kind: call
+      construct: v1beta1conditions.MarkFalse(awsCluster, infrav1.S3BucketReadyCondition, infrav1.S3BucketFailedReason, clusterv1beta1.ConditionSeverityError, "%s", err.Error())
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkFalse; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 382
+    - kind: call
+      construct: v1beta1conditions.MarkTrue(awsCluster, infrav1.S3BucketReadyCondition)
+      reason: unsummarized call to sigs.k8s.io/cluster-api/util/deprecated/v1beta1/conditions.MarkTrue; declare it as a client operation or an external effect
+      location:
+        file: controllers/awscluster_controller.go
+        line: 385
+    - kind: expression
+      construct: clusterScope.Subnets().FilterPrivate()
+      reason: unsupported Go expression
+      location:
+        file: controllers/awscluster_controller.go
+        line: 387
+    - kind: field
+      construct: awsCluster.Status.Ready
+      reason: unmapped field awsCluster.status.ready
+      location:
+        file: controllers/awscluster_controller.go
+        line: 401
     - kind: predicate
       construct: predicates.ResourceHasFilterLabel(mgr.GetScheme(), log.GetLogger(), r.WatchFilterValue)
       reason: unsupported predicate expression

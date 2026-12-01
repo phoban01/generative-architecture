@@ -114,3 +114,30 @@ func TestPureHelperStatements(t *testing.T) {
 		t.Fatalf("got %v, want a diagnostic on the call inside the comparator", err)
 	}
 }
+
+// A return of a receiver method call inlines the method: its parameters
+// bind to the arguments, and its returns are returns of the extracted
+// method. A method that calls itself in its return is a diagnostic.
+func TestTailCallInlinesTheMethod(t *testing.T) {
+	opts := helperOptions()
+	opts.Scope["ready"] = expr.Symbol{Type: "bool", Quint: "ready"}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Tail"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Tail's branch, finish's return, tail's branch and its two returns, and
+	// the read whose error the last return carries.
+	if got := kinds(p); got != "branch,branch,get,return,return,return" {
+		t.Fatalf("nodes %s", got)
+	}
+	for _, n := range p.Nodes {
+		if n.Kind == "return" && n.ReturnError != "false" && n.ReturnError != ReturnedError {
+			t.Fatalf("return carries %q", n.ReturnError)
+		}
+	}
+	_, err = ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Recurse"), opts)
+	d, ok := AsDiagnostic(err)
+	if !ok || d.Construct != "return" || !strings.Contains(d.Reason, "recursive tail call") {
+		t.Fatalf("got %v, want a recursion diagnostic", err)
+	}
+}

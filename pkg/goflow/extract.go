@@ -176,6 +176,12 @@ type extractor struct {
 	method   *ast.BlockStmt
 	closures map[*types.Var]*ast.FuncLit
 	frames   []inlineFrame
+	// files are the syntax files of the package, where receiver methods
+	// called in a return statement are found (see tailcall.go), and
+	// receiver is the receiver type of the extracted method without the
+	// pointer: a tail call must be a method of the same type.
+	files    []*ast.File
+	receiver types.Type
 	// loops are the range loops being lowered, innermost last.
 	loops []loopFrame
 	// outside binds the results of outside statements, per statement.
@@ -404,7 +410,9 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 		}
 	}
 	if e.info != nil {
-		if len(e.frames) > 0 {
+		// A return inside an inlined closure assigns its results; inside an
+		// inlined tail call it is a return of the extracted method.
+		if len(e.frames) > 0 && !e.frames[len(e.frames)-1].tail {
 			if ret, ok := s.(*ast.ReturnStmt); ok {
 				return e.inlineReturn(ret, e.frames[len(e.frames)-1])
 			}
@@ -464,6 +472,9 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 	case *ast.SwitchStmt:
 		return e.switchStmt(x, next)
 	case *ast.ReturnStmt:
+		if id, ok, err := e.tailCall(x, next); ok || err != nil {
+			return id, err
+		}
 		if len(x.Results) != len(e.opts.Returns) {
 			return 0, e.diagnose(s, "return", fmt.Sprintf("unsupported return arity %d; expected %d", len(x.Results), len(e.opts.Returns)))
 		}

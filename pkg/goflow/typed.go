@@ -30,7 +30,10 @@ func ExtractTyped(l Loaded, opts Options) (*Program, error) {
 	if opts.File == "" {
 		opts.File = l.Path
 	}
-	e := &extractor{opts: opts, fset: l.Package.Fset, info: l.Package.TypesInfo, method: l.Func.Body}
+	e := &extractor{opts: opts, fset: l.Package.Fset, info: l.Package.TypesInfo, method: l.Func.Body, files: l.Package.Syntax}
+	if l.Func.Recv != nil && len(l.Func.Recv.List) == 1 {
+		e.receiver = deref(l.Package.TypesInfo.TypeOf(l.Func.Recv.List[0].Type))
+	}
 	e.collectClosures()
 	if err := e.collectOutside(); err != nil {
 		return nil, err
