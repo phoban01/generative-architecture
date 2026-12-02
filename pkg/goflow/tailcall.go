@@ -86,6 +86,8 @@ func (e *extractor) tailCall(x *ast.ReturnStmt, next int) (int, bool, error) {
 		}
 		frame.params[param] = call.Args[i]
 	}
+	// Error locals of the inlined body are summarized errors too.
+	e.declareErrorLocals(decl.Body)
 	e.frames = append(e.frames, frame)
 	defer func() { e.frames = e.frames[:len(e.frames)-1] }()
 	id, err := e.block(decl.Body.List, next)
@@ -227,4 +229,26 @@ func (e *extractor) declareErrorLocals(body *ast.BlockStmt) {
 		}
 		return true
 	})
+}
+
+// receiverBodies returns the body of the extracted method and of every other
+// method of its receiver type declared in the package: the methods that may
+// inline into it, whose statements a declaration may name.
+func (e *extractor) receiverBodies() []*ast.BlockStmt {
+	bodies := []*ast.BlockStmt{e.method}
+	if e.receiver == nil {
+		return bodies
+	}
+	for _, f := range e.files {
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Recv == nil || len(fd.Recv.List) != 1 || fd.Body == nil || fd.Body == e.method {
+				continue
+			}
+			if t := e.info.TypeOf(fd.Recv.List[0].Type); t != nil && types.Identical(deref(t), e.receiver) {
+				bodies = append(bodies, fd.Body)
+			}
+		}
+	}
+	return bodies
 }

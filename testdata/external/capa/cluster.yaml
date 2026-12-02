@@ -1,0 +1,135 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: capa-cluster
+spec:
+  module: sigs.k8s.io/cluster-api-provider-aws/v2
+  version: v2.13.1
+  packages:
+    - ./controllers
+  # Only the AWSCluster reconciler is modelled by this document.
+  reconcilers:
+    - AWSClusterReconciler
+  catalog:
+    # CRDs come from the pinned module and from Cluster API at the version
+    # the module requires, by <module>@<version>/<path>.
+    crds:
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_eksconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_eksconfigtemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_nodeadmconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/bootstrap.cluster.x-k8s.io_nodeadmconfigtemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_awsmanagedcontrolplanes.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_awsmanagedcontrolplanetemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/controlplane.cluster.x-k8s.io_rosacontrolplanes.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclustercontrolleridentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusterroleidentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusterstaticidentities.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsclustertemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsfargateprofiles.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachines.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmachinetemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedclustertemplates.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_awsmanagedmachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaclusters.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosamachinepools.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosanetworks.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaocmroleconfigs.yaml
+      - sigs.k8s.io/cluster-api-provider-aws/v2@v2.13.1/config/crd/bases/infrastructure.cluster.x-k8s.io_rosaroleconfigs.yaml
+      - sigs.k8s.io/cluster-api@v1.13.4/config/crd/bases/cluster.x-k8s.io_clusters.yaml
+      - sigs.k8s.io/cluster-api@v1.13.4/config/crd/bases/cluster.x-k8s.io_machines.yaml
+  constraints:
+    - constraints.yaml
+  abstraction: cluster-abstraction.yaml
+  # The AWS service calls, each with an ok and an error outcome (ARCH-13).
+  externals:
+    - cluster-externals.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  controllers:
+    - receiver: AWSClusterReconciler
+      name: awscluster
+      workers: 1
+      retryTicks: 2
+      key: ac
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Reader.Get
+          kind: AWSCluster
+          effect: readAWSCluster
+        - call: sigs.k8s.io/cluster-api/util.GetOwnerCluster
+          effect: readCluster
+          shape: ownerRead
+        - call: sigs.k8s.io/cluster-api-provider-aws/v2/util/paused.EnsurePausedCondition
+          effect: ensurePaused
+          shape: pausedCondition
+        # The scope patches the AWSCluster back: in reconcileNormal after the
+        # finalizer, and at every exit through the deferred Close.
+        - call: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.PatchObject
+          effect: patchAWSCluster
+          operation: mergePatch
+          object: awsCluster
+        - call: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/scope.ClusterScope.Close
+          effect: patchAWSCluster
+          operation: mergePatch
+          object: awsCluster
+      # The scope holds the AWSCluster local, and logs through the logger
+      # wrapper.
+      aliases:
+        clusterScope.AWSCluster: awsCluster
+      logging:
+        - sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger
+      pure:
+        - sigs.k8s.io/cluster-api-provider-aws/v2/api/v1beta2.AWSCluster.Default
+      # Configuration the environment chooses (ADR-0012).
+      choices:
+        feature.Gates.Enabled(feature.EventBridgeInstanceState): eventBridge
+        r.ExternalResourceGC: externalGC
+      # Statements the model does not read (ADR-0013): the scope and the
+      # service constructors write nothing; the dependency count and the load
+      # balancer reconcile bind their results to choices.
+      outside:
+        - statement: 'clusterScope, err := scope.NewClusterScope(scope.ClusterScopeParams{Client: r.Client, Logger: log, Cluster: cluster, AWSCluster: awsCluster, ControllerName: "awscluster", TagUnmanagedNetworkResources: r.TagUnmanagedNetworkResources, MaxWaitActiveUpdateDelete: r.MaxWaitActiveUpdateDelete})'
+          results: {err: "false"}
+        - statement: numDependencies, err := r.dependencyCount(ctx, clusterScope)
+          results: {numDependencies: deps, err: depsFailed}
+        - statement: ec2svc := r.getEC2Service(clusterScope)
+        - statement: elbsvc := r.getELBService(clusterScope)
+        - statement: networkSvc := r.getNetworkService(*clusterScope)
+        - statement: sgService := r.getSecurityGroupService(*clusterScope)
+        - statement: s3Service := s3.NewService(clusterScope)
+        - statement: instancestateSvc := instancestate.NewService(clusterScope)
+        - statement: gcSvc := gc.NewService(clusterScope, gc.WithGCStrategy(r.AlternativeGCStrategy))
+        - statement: ec2Service := r.getEC2Service(clusterScope)
+        - statement: requeueAfter, err := r.reconcileLoadBalancer(ctx, clusterScope, awsCluster)
+          results: {requeueAfter: needsRequeue, err: lbFailed}
+        # The failure domains of the private subnets come from AWS state.
+        - statement: |-
+            for _, subnet := range clusterScope.Subnets().FilterPrivate() {
+            	found := false
+            	for _, az := range awsCluster.Status.Network.APIServerELB.AvailabilityZones {
+            		if az == subnet.AvailabilityZone {
+            			found = true
+            			break
+            		}
+            	}
+            	clusterScope.SetFailureDomain(subnet.AvailabilityZone, clusterv1.FailureDomain{ControlPlane: ptr.To(found)})
+            }
+      predicates:
+        sigs.k8s.io/cluster-api/util/predicates.ResourceHasFilterLabel: pass
+        sigs.k8s.io/cluster-api/util/predicates.ResourceIsNotExternallyManaged: pass
+        sigs.k8s.io/cluster-api/util/predicates.ClusterUnpaused: pass
+      mappings:
+        r.requeueAWSClusterForUnpausedCluster: field:Spec.InfrastructureRef.Name
+  initial:
+    ac.metadata.ownerReferences.name: '"prod"'
+    ac.metadata.deletionTimestamp: '""'
+    ac.clusterFinalizer: 'false'
+    ac.status.ready: 'false'
+    ac.sgReady: 'false'
+    ac.bastionReady: 'false'
+    ac.bucketReady: 'false'
+    ac.pausedCondition: 'false'
+    cluster.spec.paused: 'false'

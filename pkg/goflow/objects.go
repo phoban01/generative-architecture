@@ -43,6 +43,10 @@ func (e *extractor) typedStatement(s ast.Stmt, next int) (int, bool, error) {
 		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
 			return 0, false, nil
 		}
+		if ok, err := e.aliasAssign(x); ok || err != nil {
+			// awsCluster := clusterScope.AWSCluster names the aliased local.
+			return next, true, err
+		}
 		if x.Tok == token.DEFINE && e.keyLocal(x.Lhs[0], x.Rhs[0]) {
 			// A key built once from a literal is read where it is used.
 			return next, true, nil

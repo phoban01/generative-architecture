@@ -47,27 +47,34 @@ func (e *extractor) collectOutside() error {
 	for text, o := range e.opts.Outside {
 		e.outsideText[strings.TrimSpace(text)] = o
 	}
+	// A declared statement may sit in the method or in a method of the
+	// receiver that inlines into it; its text is unique within one body.
 	seen := map[string]int{}
-	var err error
-	ast.Inspect(e.method, func(n ast.Node) bool {
-		s, ok := n.(ast.Stmt)
-		if !ok || err != nil {
+	for _, body := range e.receiverBodies() {
+		inBody := map[string]int{}
+		var err error
+		ast.Inspect(body, func(n ast.Node) bool {
+			s, ok := n.(ast.Stmt)
+			if !ok || err != nil {
+				return err == nil
+			}
+			text := strings.TrimSpace(Code(s))
+			o, ok := e.outsideText[text]
+			if !ok {
+				return true
+			}
+			inBody[text]++
+			if inBody[text] > 1 {
+				err = e.diagnose(s, "outside", "the outside statement occurs more than once in the method")
+				return false
+			}
+			seen[text]++
+			err = e.recordOutside(s, o)
 			return err == nil
+		})
+		if err != nil {
+			return err
 		}
-		o, ok := e.outsideText[strings.TrimSpace(Code(s))]
-		if !ok {
-			return true
-		}
-		seen[strings.TrimSpace(Code(s))]++
-		if seen[strings.TrimSpace(Code(s))] > 1 {
-			err = e.diagnose(s, "outside", "the outside statement occurs more than once in the method")
-			return false
-		}
-		err = e.recordOutside(s, o)
-		return err == nil
-	})
-	if err != nil {
-		return err
 	}
 	for text := range e.outsideText {
 		if seen[text] == 0 {
@@ -126,8 +133,14 @@ func (e *extractor) recordOutside(s ast.Stmt, o OutsideStatement) error {
 		}
 	case *ast.ExprStmt:
 		// A call whose results are dropped defines nothing.
+	case *ast.RangeStmt, *ast.ForStmt, *ast.IfStmt, *ast.SwitchStmt, *ast.BlockStmt:
+		// A block over values the model does not hold, such as a loop over
+		// cloud state, defines nothing the model reads; it binds no result.
+		if len(o.Results) != 0 {
+			return e.diagnose(s, "outside", "an outside block binds no results; its locals are not visible after it")
+		}
 	default:
-		return e.diagnose(s, "outside", "an outside statement must be an assignment, a declaration or a call")
+		return e.diagnose(s, "outside", "an outside statement must be an assignment, a declaration, a call or a block")
 	}
 	for name := range o.Results {
 		if !bound[name] {

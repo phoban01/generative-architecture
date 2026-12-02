@@ -224,3 +224,41 @@ func TestDeferredBodyRunsAtEveryReturn(t *testing.T) {
 		t.Fatalf("got %v, want a defer diagnostic", err)
 	}
 }
+
+// cm := s.CM names the aliased local and adds no node; binding the aliased
+// selection to another name is a diagnostic.
+func TestAliasAssignment(t *testing.T) {
+	opts := helperOptions()
+	opts.Aliases = map[string]string{"s.CM": "cm"}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Rebound"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(p); got != "get,return" {
+		t.Fatalf("nodes %s", got)
+	}
+	_, err = ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Renamed"), opts)
+	d, ok := AsDiagnostic(err)
+	if !ok || d.Construct != "alias" {
+		t.Fatalf("got %v, want an alias diagnostic", err)
+	}
+}
+
+// A block the model does not read, such as a loop over cloud state, is an
+// outside statement that binds nothing (ADR-0013, ADR-0015).
+func TestOutsideBlock(t *testing.T) {
+	opts := helperOptions()
+	loop := "for i := 0; i < 2; i++ {\n\tr.read(ctx, cm)\n}"
+	opts.Outside = map[string]OutsideStatement{loop: {}}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Looped"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(p); got != "get,return" {
+		t.Fatalf("nodes %s, want the loop dropped", got)
+	}
+	opts.Outside = map[string]OutsideStatement{loop: {Results: map[string]expr.Expression{"i": "0"}}}
+	if _, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Looped"), opts); err == nil {
+		t.Fatal("an outside block with results was accepted")
+	}
+}

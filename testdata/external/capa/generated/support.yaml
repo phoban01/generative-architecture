@@ -325,9 +325,9 @@ status:
       location:
         file: controllers/awscluster_controller.go
         line: 270
-    - kind: identifier
-      construct: gcErr
-      reason: unbound local variable gcErr
+    - kind: call
+      construct: gcErr := gcSvc.ReconcileDelete(ctx)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/gc.Service.ReconcileDelete; declare it as a client operation or an external effect
       location:
         file: controllers/awscluster_controller.go
         line: 271

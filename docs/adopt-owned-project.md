@@ -328,6 +328,9 @@ spec:
   whose outcomes the environment chooses; an outcome with `error: true`
   sets the call's error. No adapter is generated yet for a controller with
   external effects.
+- An `outside` statement may be a block, such as a `for` loop over cloud
+  state or an `if` the model does not read, when it binds no `results`:
+  the block adds no node and its locals are not visible after it.
 - `objectKeys` and `locals` map Go key fields and object locals to
   abstraction objects and locals. A Go local of basic type with the name
   of a declared abstraction local is that local: a counter of type `int`,

@@ -57,6 +57,9 @@ stay in the support report.
 
 - `project.yaml` and `constraints.yaml` are hand-written; `arch init` has
   no `--version` flag yet.
+- `cluster.yaml`, `cluster-abstraction.yaml` and `cluster-externals.yaml` model
+  the `AWSCluster` reconciler alone; `TestExternalCAPACluster` extracts,
+  generates and checks it.
 - `managed.yaml` and `managed-abstraction.yaml` model the `AWSManagedCluster`
   reconciler alone (`spec.reconcilers`); `TestExternalCAPAManagedCluster`
   extracts, generates and checks it.

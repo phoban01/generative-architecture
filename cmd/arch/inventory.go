@@ -188,6 +188,9 @@ func (inv *inventory) clientCall(c goflow.Callee, call *ast.CallExpr, _ goflow.C
 		// A shaped helper: its object result is an object local and, for an
 		// owner read, the owned object is the one the last argument selects
 		// from (ADR-0015).
+		if len(call.Args) == 0 {
+			return goflow.Node{Kind: e.Operation, Effect: e.Effect, Consistency: e.Consistency}, true, nil
+		}
 		if root, _, err := goflow.FieldPath(inv.info, call.Args[len(call.Args)-1]); err == nil {
 			ast.Inspect(inv.body, func(n ast.Node) bool {
 				assign, ok := n.(*ast.AssignStmt)

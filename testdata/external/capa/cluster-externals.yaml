@@ -1,0 +1,69 @@
+apiVersion: architecture.local/v1alpha1
+kind: ExternalEffects
+metadata:
+  name: capa-cluster
+spec:
+  # Every AWS call of the AWSCluster reconcile is a method of a service
+  # interface or service type. Each succeeds or fails; the environment
+  # chooses (ARCH-13).
+  effects:
+    - id: reconcileNetwork
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: NetworkInterface, func: ReconcileNetwork}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: deleteNetwork
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: NetworkInterface, func: DeleteNetwork}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: reconcileSecurityGroups
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: SecurityGroupInterface, func: ReconcileSecurityGroups}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: deleteSecurityGroups
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: SecurityGroupInterface, func: DeleteSecurityGroups}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: reconcileBastion
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: EC2Interface, func: ReconcileBastion}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: deleteBastion
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: EC2Interface, func: DeleteBastion}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: deleteLoadBalancers
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services, receiver: ELBInterface, func: DeleteLoadbalancers}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: reconcileBucket
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/s3, receiver: Service, func: ReconcileBucket}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: deleteBucket
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/s3, receiver: Service, func: DeleteBucket}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: reconcileEC2Events
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/instancestate, receiver: Service, func: ReconcileEC2Events}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: deleteEC2Events
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/instancestate, receiver: Service, func: DeleteEC2Events}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}
+    - id: garbageCollect
+      target: {package: sigs.k8s.io/cluster-api-provider-aws/v2/pkg/cloud/services/gc, receiver: Service, func: ReconcileDelete}
+      outcomes:
+        - {name: ok, guard: 'true'}
+        - {name: error, guard: 'true', error: true}

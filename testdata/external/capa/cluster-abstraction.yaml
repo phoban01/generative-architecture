@@ -1,0 +1,78 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: capa-cluster
+spec:
+  resources:
+    # The reconciled AWSCluster. One object; its name is the key.
+    - gvk: {group: infrastructure.cluster.x-k8s.io, version: v1beta2, kind: AWSCluster}
+      objects:
+        - {id: ac, namespace: default, name: prod}
+      fields:
+        # The owner reference names the Cluster; the owner read follows it.
+        - {path: [metadata, ownerReferences, name], type: string}
+        # Set when the AWSCluster is being deleted; empty otherwise.
+        - {path: [metadata, deletionTimestamp], type: string}
+        # The finalizer the controller adds and removes.
+        - path: [metadata, finalizers, awscluster.infrastructure.cluster.x-k8s.io]
+          name: clusterFinalizer
+          type: bool
+        - {path: [status, ready], type: bool}
+        # The conditions the reconcile marks, and the Paused condition the
+        # pause check keeps.
+        - {path: [status, conditions, ClusterSecurityGroupsReady], name: sgReady, type: bool}
+        - {path: [status, conditions, BastionHostReady], name: bastionReady, type: bool}
+        - {path: [status, conditions, S3BucketCreated], name: bucketReady, type: bool}
+        - {path: [status, conditions, Paused], name: pausedCondition, type: bool}
+      valueDomains:
+        metadata.ownerReferences.name: ['"prod"']
+        metadata.deletionTimestamp: ['""', '"2026-01-01T00:00:00Z"']
+        clusterFinalizer: ['false', 'true']
+        status.ready: ['false', 'true']
+        sgReady: ['false', 'true']
+        bastionReady: ['false', 'true']
+        bucketReady: ['false', 'true']
+        pausedCondition: ['false', 'true']
+      identity:
+        - [metadata, name]
+      references:
+        - owner: true
+          targetGVK: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+    # The owning Cluster: its pause flag.
+    - gvk: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+      objects:
+        - {id: cluster, namespace: default, name: prod}
+      fields:
+        - {path: [spec, paused], type: bool}
+      valueDomains:
+        spec.paused: ['false', 'true']
+      identity:
+        - [metadata, name]
+  locals:
+    # The two results of the pause check (ADR-0015).
+    - {name: isPaused, type: bool}
+    - {name: conditionChanged, type: bool}
+    # The errors of the deletion path, collected into one.
+    - {name: allErrs, type: bool}
+    # Results of the statements the model does not read (ADR-0013): how many
+    # AWSMachines still depend on the cluster and whether the count failed;
+    # whether the load balancer asks for a requeue and whether it failed.
+    - {name: deps, type: int, values: ['0', '1']}
+    - {name: depsFailed, type: bool}
+    - {name: needsRequeue, type: bool}
+    - {name: lbFailed, type: bool}
+    # Configuration the environment chooses (ADR-0012): the EventBridge
+    # feature gate and the external resource garbage collection flag.
+    - {name: eventBridge, type: bool}
+    - {name: externalGC, type: bool}
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  excludes:
+    - the AWS resources themselves; each service call is an external effect with an ok and an error outcome
+    - the load balancer reconcile, its conditions and the control plane endpoint; its result is a choice
+    - the dependent AWSMachines; their count is a choice
+    - the failure domains of the private subnets
+    - the pause annotation on the AWSCluster; only the Cluster's spec.paused pauses
+    - the watch filter label and the externally-managed annotation; their predicates pass
+    - Kubernetes API errors and retries
