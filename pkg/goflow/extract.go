@@ -604,6 +604,13 @@ func (e *extractor) statement(s ast.Stmt, next int) (int, error) {
 		}
 	}
 	if callee != nil {
+		// A method of the receiver that nothing declares is part of the
+		// reconcile: its body inlines at the call (see tailcall.go).
+		if call := statementCall(s); call != nil {
+			if id, ok, err := e.inlineMethod(s, call, next); ok || err != nil {
+				return id, err
+			}
+		}
 		return 0, e.diagnose(s, "call", "unsummarized call to "+callee.String()+"; declare it as a client operation or an external effect")
 	}
 	return 0, e.diagnose(s, statementKind(s), "unsupported Go statement")

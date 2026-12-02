@@ -171,21 +171,68 @@ func (e *extractor) inlineReturn(x *ast.ReturnStmt, frame inlineFrame) (int, err
 		return 0, e.diagnose(x, "closure", fmt.Sprintf("closure returns %d results, the call assigns %d", len(x.Results), len(frame.targets)))
 	}
 	updates := map[string]expr.Expression{}
+	type errorCall struct {
+		call   *ast.CallExpr
+		callee Callee
+		target string
+	}
+	var calls []errorCall
 	for i, result := range x.Results {
 		if i >= len(frame.targets) || frame.targets[i] == "_" {
 			continue
 		}
 		target := frame.targets[i]
+		if e.opts.Errors[target] {
+			// An error result: nil, a summarized error, an error
+			// constructor, or a summarized call whose error it is.
+			result = ast.Unparen(result)
+			if call, ok := result.(*ast.CallExpr); ok {
+				if c, ok := e.callee(call); ok && !errorFilterCallee(c) && !errorConstructorCallee(c) {
+					calls = append(calls, errorCall{call: call, callee: c, target: target})
+					continue
+				}
+			}
+			v, err := e.errorValue(result)
+			if err != nil {
+				return 0, err
+			}
+			updates[target] = v
+			continue
+		}
 		v, err := e.expression(result, e.opts.Scope[target].Type)
 		if err != nil {
 			return 0, err
 		}
 		updates[target] = v
 	}
-	if len(updates) == 0 {
-		return frame.next, nil
+	next := frame.next
+	if len(updates) > 0 {
+		next = e.add(Node{Kind: "assign", Updates: updates}, x, next, 0)
 	}
-	return e.add(Node{Kind: "assign", Updates: updates}, x, frame.next, 0), nil
+	// The calls run before the assignment, in source order.
+	for i := len(calls) - 1; i >= 0; i-- {
+		ec := calls[i]
+		n, ok, err := e.summarizeCall(ec.callee, ec.call)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			return 0, e.diagnose(ec.call, "call", "unsummarized call to "+ec.callee.String()+"; declare it as a client operation or an external effect")
+		}
+		if len(n.Results) > 0 {
+			return 0, e.diagnose(ec.call, "return", "summary may not set results for a returned call")
+		}
+		if n.inMemory {
+			if err := e.succeed(&n, ec.call, ec.target); err != nil {
+				return 0, err
+			}
+		} else {
+			n.Results = []expr.Expression{expr.Expression(ec.target)}
+			n.Error = expr.Expression(ec.target)
+		}
+		next = e.add(n, ec.call, next, 0)
+	}
+	return next, nil
 }
 
 // boundArgument returns the argument bound to a closure parameter in the

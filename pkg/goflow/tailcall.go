@@ -3,7 +3,10 @@ package goflow
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
+
+	"github.com/phoban01/generative-architecture/pkg/expr"
 )
 
 // A return statement whose one result is a call of a method on the
@@ -99,4 +102,129 @@ func (e *extractor) methodDecl(fn *types.Func) *ast.FuncDecl {
 		}
 	}
 	return nil
+}
+
+// inlineMethod lowers a statement that calls a method of the receiver,
+// n, err := r.helper(args) or r.helper(args), by inlining the method's body
+// as a closure call inlines a literal (closures.go): the parameters bind to
+// the arguments and each return assigns the results to the statement's
+// locals, which must be model symbols, error locals, object locals or
+// discarded. The method must be declared in the package on the same receiver
+// type; a recursive call is a diagnostic. It reports false for any other
+// statement, so the caller diagnoses the call as unsummarized.
+func (e *extractor) inlineMethod(s ast.Stmt, call *ast.CallExpr, next int) (int, bool, error) {
+	if e.info == nil || call.Ellipsis.IsValid() {
+		return 0, false, nil
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return 0, false, nil
+	}
+	selection, ok := e.info.Selections[sel]
+	if !ok || selection.Kind() != types.MethodVal {
+		return 0, false, nil
+	}
+	fn, ok := selection.Obj().(*types.Func)
+	if !ok || e.receiver == nil || !types.Identical(deref(selection.Recv()), e.receiver) {
+		return 0, false, nil
+	}
+	c, _ := calleeOf(fn, selection.Recv())
+	decl := e.methodDecl(fn)
+	if decl == nil || decl.Body == nil {
+		return 0, false, nil
+	}
+	for _, f := range e.frames {
+		if f.decl == decl {
+			return 0, true, e.diagnose(call, "call", "recursive call to "+c.String())
+		}
+	}
+	frame := inlineFrame{params: map[*types.Var]ast.Expr{}, next: next, call: call, decl: decl}
+	var names []*ast.Ident
+	if decl.Type.Params != nil {
+		for _, f := range decl.Type.Params.List {
+			if _, variadic := f.Type.(*ast.Ellipsis); variadic {
+				return 0, true, e.diagnose(f, "call", "variadic parameters of an inlined method are not supported")
+			}
+			if f.Names == nil {
+				return 0, true, e.diagnose(f, "call", "parameters of an inlined method must be named")
+			}
+			names = append(names, f.Names...)
+		}
+	}
+	if len(names) != len(call.Args) {
+		return 0, true, e.diagnose(call, "call", fmt.Sprintf("%s takes %d parameters, called with %d arguments", c.String(), len(names), len(call.Args)))
+	}
+	for i, name := range names {
+		param, ok := e.info.Defs[name].(*types.Var)
+		if !ok {
+			return 0, true, e.diagnose(name, "call", "parameter without type information")
+		}
+		frame.params[param] = call.Args[i]
+	}
+	if x, ok := s.(*ast.AssignStmt); ok {
+		if x.Tok != token.DEFINE && x.Tok != token.ASSIGN {
+			return 0, true, e.diagnose(s, "call", "unsupported assignment of an inlined method's results")
+		}
+		results := 0
+		if decl.Type.Results != nil {
+			for _, f := range decl.Type.Results.List {
+				results += max(1, len(f.Names))
+			}
+		}
+		if len(x.Lhs) != results {
+			return 0, true, e.diagnose(s, "call", fmt.Sprintf("%s returns %d results, assigned to %d locals", c.String(), results, len(x.Lhs)))
+		}
+		for _, lhs := range x.Lhs {
+			id, ok := ast.Unparen(lhs).(*ast.Ident)
+			if !ok {
+				return 0, true, e.diagnose(lhs, "call", "a result of an inlined method must be assigned to a local")
+			}
+			target := id.Name
+			if t, ok := e.opts.Targets[id.Name]; ok {
+				target = t
+			}
+			if id.Name != "_" {
+				if _, ok := e.opts.Scope[target]; !ok {
+					if e.opts.Objects != nil && e.opts.Objects(id.Name) {
+						// An object result is read through its fields; the
+						// inlined returns assign nothing to it.
+						target = "_"
+					} else {
+						return 0, true, e.diagnose(lhs, "call", "result local "+id.Name+" of "+c.String()+" is not a model symbol; declare it in the abstraction or the statement outside")
+					}
+				}
+			}
+			frame.targets = append(frame.targets, target)
+		}
+	}
+	// Error locals of the inlined body are summarized errors too.
+	e.declareErrorLocals(decl.Body)
+	e.frames = append(e.frames, frame)
+	defer func() { e.frames = e.frames[:len(e.frames)-1] }()
+	id, err := e.block(decl.Body.List, next)
+	return id, true, err
+}
+
+// declareErrorLocals registers the error locals an inlined body assigns, as
+// declareErrors does for the extracted method.
+func (e *extractor) declareErrorLocals(body *ast.BlockStmt) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		x, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, lhs := range x.Lhs {
+			id, ok := lhs.(*ast.Ident)
+			if !ok || id.Name == "_" {
+				continue
+			}
+			if obj := e.info.ObjectOf(id); obj != nil && isErrorType(obj.Type()) {
+				e.opts.Errors[id.Name] = true
+				if _, ok := e.opts.Scope[id.Name]; !ok {
+					e.opts.Scope[id.Name] = expr.Symbol{Type: "bool", Quint: id.Name}
+				}
+			}
+		}
+		return true
+	})
 }

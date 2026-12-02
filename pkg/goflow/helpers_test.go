@@ -141,3 +141,29 @@ func TestTailCallInlinesTheMethod(t *testing.T) {
 		t.Fatalf("got %v, want a recursion diagnostic", err)
 	}
 }
+
+// A method of the receiver called in an assignment inlines like a closure:
+// its returns assign the statement's locals, which must be model symbols.
+func TestAssignedMethodCallInlines(t *testing.T) {
+	fields := map[string]expr.Symbol{"cm.metadata.name": {Type: "string", Quint: "cm_name"}}
+	opts := ownerOptions(fields)
+	opts.Call = helperOptions().Call
+	if _, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Assigned"), opts); err == nil {
+		t.Fatal("a result local that is not a model symbol was accepted")
+	}
+	opts.Scope["n"] = expr.Symbol{Type: "int", Quint: "n"}
+	p, err := ExtractTyped(loadFixture(t, kubeFixtures, "Reconciler", "Assigned"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// count's two returns become assignments of n and err; the read inside
+	// count is a get whose error the second return carries.
+	if got := kinds(p); got != "assign,assign,branch,branch,branch,get,get,return,return,return" {
+		t.Fatalf("nodes %s", got)
+	}
+	for _, node := range p.Nodes {
+		if node.Kind == "assign" && node.Updates["n"] == "" {
+			t.Fatalf("assign without n: %+v", node)
+		}
+	}
+}

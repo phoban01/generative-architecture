@@ -176,8 +176,8 @@ status:
         file: controllers/awscluster_controller.go
         line: 215
     - kind: call
-      construct: numDependencies, err := r.dependencyCount(ctx, clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.dependencyCount; declare it as a client operation or an external effect
+      construct: numDependencies
+      reason: result local numDependencies of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.dependencyCount is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 217
@@ -206,26 +206,26 @@ status:
         file: controllers/awscluster_controller.go
         line: 228
     - kind: call
-      construct: ec2svc := r.getEC2Service(clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getEC2Service; declare it as a client operation or an external effect
+      construct: ec2svc
+      reason: result local ec2svc of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getEC2Service is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 230
     - kind: call
-      construct: elbsvc := r.getELBService(clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getELBService; declare it as a client operation or an external effect
+      construct: elbsvc
+      reason: result local elbsvc of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getELBService is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 231
     - kind: call
-      construct: networkSvc := r.getNetworkService(*clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getNetworkService; declare it as a client operation or an external effect
+      construct: networkSvc
+      reason: result local networkSvc of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getNetworkService is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 232
     - kind: call
-      construct: sgService := r.getSecurityGroupService(*clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getSecurityGroupService; declare it as a client operation or an external effect
+      construct: sgService
+      reason: result local sgService of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getSecurityGroupService is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 233
@@ -392,20 +392,20 @@ status:
         file: controllers/awscluster_controller.go
         line: 340
     - kind: call
-      construct: ec2Service := r.getEC2Service(clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getEC2Service; declare it as a client operation or an external effect
+      construct: ec2Service
+      reason: result local ec2Service of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getEC2Service is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 345
     - kind: call
-      construct: networkSvc := r.getNetworkService(*clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getNetworkService; declare it as a client operation or an external effect
+      construct: networkSvc
+      reason: result local networkSvc of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getNetworkService is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 346
     - kind: call
-      construct: sgService := r.getSecurityGroupService(*clusterScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getSecurityGroupService; declare it as a client operation or an external effect
+      construct: sgService
+      reason: result local sgService of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSClusterReconciler.getSecurityGroupService is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awscluster_controller.go
         line: 347
@@ -578,8 +578,8 @@ status:
         file: controllers/awsmachine_controller.go
         line: 196
     - kind: call
-      construct: infraCluster, err := r.getInfraCluster(ctx, log, cluster, awsMachine)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineReconciler.getInfraCluster; declare it as a client operation or an external effect
+      construct: infraCluster
+      reason: result local infraCluster of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineReconciler.getInfraCluster is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awsmachine_controller.go
         line: 198
@@ -697,8 +697,8 @@ status:
         file: controllers/awsmachinetemplate_controller.go
         line: 153
     - kind: call
-      construct: region, err := r.getRegion(ctx, cluster)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getRegion; declare it as a client operation or an external effect
+      construct: region
+      reason: result local region of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getRegion is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awsmachinetemplate_controller.go
         line: 158
@@ -727,8 +727,8 @@ status:
         file: controllers/awsmachinetemplate_controller.go
         line: 178
     - kind: call
-      construct: capacity, err := r.getInstanceTypeCapacity(ctx, ec2Client, instanceType)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getInstanceTypeCapacity; declare it as a client operation or an external effect
+      construct: capacity
+      reason: result local capacity of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getInstanceTypeCapacity is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awsmachinetemplate_controller.go
         line: 181
@@ -739,8 +739,8 @@ status:
         file: controllers/awsmachinetemplate_controller.go
         line: 183
     - kind: call
-      construct: nodeInfo, err := r.getNodeInfo(ctx, ec2Client, awsMachineTemplate, instanceType)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getNodeInfo; declare it as a client operation or an external effect
+      construct: nodeInfo
+      reason: result local nodeInfo of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.AWSMachineTemplateReconciler.getNodeInfo is not a model symbol; declare it in the abstraction or the statement outside
       location:
         file: controllers/awsmachinetemplate_controller.go
         line: 188
@@ -919,12 +919,6 @@ status:
         file: controllers/rosacluster_controller.go
         line: 132
     - kind: call
-      construct: err = r.syncROSAClusterNodePools(ctx, controlPlane, rosaScope)
-      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/controllers.ROSAClusterReconciler.syncROSAClusterNodePools; declare it as a client operation or an external effect
-      location:
-        file: controllers/rosacluster_controller.go
-        line: 143
-    - kind: call
       construct: log.Info("Successfully reconciled ROSACluster")
       reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/logger.Logger.Info; declare it as a client operation or an external effect
       location:
@@ -936,6 +930,68 @@ status:
       location:
         file: controllers/rosacluster_controller.go
         line: 155
+    - kind: field
+      construct: controlPlane.Status.Ready
+      reason: unmapped field controlPlane.status.ready
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 311
+    - kind: field
+      construct: r.NewOCMClient
+      reason: unmapped field r.NewOCMClient
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 312
+    - kind: assign
+      construct: ocmClient, err := r.NewOCMClient(ctx, rosaScope)
+      reason: unsupported Go statement
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 316
+    - kind: identifier
+      construct: ocmClient
+      reason: unbound local variable ocmClient
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 317
+    - kind: call
+      construct: nodePools, err := ocmClient.GetNodePools(rosaScope.ControlPlane.Status.ID)
+      reason: unsummarized call to sigs.k8s.io/cluster-api-provider-aws/v2/pkg/rosa.OCMClient.GetNodePools; declare it as a client operation or an external effect
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 322
+    - kind: call
+      construct: rosaMPNames
+      reason: result local rosaMPNames of sigs.k8s.io/cluster-api-provider-aws/v2/controllers.ROSAClusterReconciler.getRosaMachinePoolNames is not a model symbol; declare it in the abstraction or the statement outside
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 327
+    - kind: declaration
+      construct: |-
+        var errs [ // Ensure every NodePool has a MachinePool and create a corresponding MachinePool if it does not exist.
+        ]error
+      reason: unsupported Go statement
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 333
+    - kind: identifier
+      construct: nodePools
+      reason: unbound local variable nodePools
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 334
+    - kind: identifier
+      construct: errs
+      reason: unbound local variable errs
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 357
+    - kind: error
+      construct: errs
+      reason: wrapped error is not a summarized error
+      location:
+        file: controllers/rosacluster_controller.go
+        line: 358
   unresolved:
     - kind: field
       construct: awsManagedCluster.status.ready

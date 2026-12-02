@@ -30,3 +30,23 @@ func (r *Reconciler) finish(ctx context.Context, cm *corev1.ConfigMap) (reconcil
 func (r *Reconciler) Recurse(ctx context.Context, cm *corev1.ConfigMap) (reconcile.Result, error) {
 	return r.Recurse(ctx, cm)
 }
+
+// Assigned calls a helper of the receiver in an assignment and branches on
+// its results.
+func (r *Reconciler) Assigned(ctx context.Context, cm *corev1.ConfigMap) (reconcile.Result, error) {
+	n, err := r.count(ctx, cm)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if n > 0 {
+		return reconcile.Result{}, nil
+	}
+	return reconcile.Result{}, r.read(ctx, cm)
+}
+
+func (r *Reconciler) count(ctx context.Context, obj *corev1.ConfigMap) (int, error) {
+	if obj.Name == "" {
+		return 0, nil
+	}
+	return 1, r.read(ctx, obj)
+}
