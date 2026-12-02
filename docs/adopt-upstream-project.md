@@ -200,7 +200,9 @@ support report summarizes the others as not selected.
 reconciler of Cluster API Provider AWS this way, with the owner read, the
 pause check, the merge patch and the declared predicates and map functions
 of [ADR-0015](adr/0015-cluster-api-helpers.md); extract and generate pass in
-strict mode and `arch check` samples the model.
+strict mode and `arch check` samples the model. `system.yaml` composes it with
+the `AWSCluster` reconciler over one Cluster, with boundaries for the Cluster
+API core and the EKS control plane.
 
 ## 6. What the declarations cover
 

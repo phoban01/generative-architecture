@@ -47,3 +47,10 @@ updated by the commit that changes it.
   choices, and the subnet loop is an outside block. Extract and generate pass
   in strict mode, `arch check` samples the model with no findings, and
   `arch render` draws it. `TestExternalCAPACluster` runs that sequence.
+- `system.yaml` composes the two modelled reconcilers over one Cluster. The
+  Cluster API core and the EKS control plane reconciler are boundaries with
+  provider ports for the Cluster and the control plane; the three bindings
+  derive from the controllers' reads (ADR-0010). Extract and generate pass in
+  strict mode, `arch check` samples the composed model with no findings, and
+  `arch render` draws it. `TestExternalCAPASystem` runs that sequence. The
+  effects of the two controllers need distinct names in one system.

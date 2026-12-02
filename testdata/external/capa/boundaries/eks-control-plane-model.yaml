@@ -1,0 +1,14 @@
+apiVersion: architecture.local/v1alpha1
+kind: TransitionModel
+metadata:
+  name: eks-control-plane
+spec:
+  name: EKSControlPlane
+  # The control plane becomes active once and publishes its endpoint.
+  state:
+    eks_active: {type: bool, initial: 'false'}
+  actions:
+  - name: activate
+    guard: '!eks_active'
+    updates: {eks_active: 'true'}
+  properties: []

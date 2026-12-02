@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/phoban01/generative-architecture/pkg/ir"
+	"github.com/phoban01/generative-architecture/pkg/krm"
 	"github.com/phoban01/generative-architecture/pkg/project"
 )
 
@@ -200,6 +201,51 @@ func TestExternalCAPACluster(t *testing.T) {
 	for _, name := range []string{"readCluster_noOwner", "ensurePaused_patched", "reconcileNetwork_error", "deleteBastion_ok", "garbageCollect_ok"} {
 		if !strings.Contains(string(b), "name: "+name) {
 			t.Fatalf("the model has no action %s", name)
+		}
+	}
+	if os.Getenv("QUINT_BIN") == "" {
+		t.Skip("QUINT_BIN unset")
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := run([]string{"--strict", "--project", projectPath, "--out", out, "check"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "check passed") {
+		t.Fatalf("arch check: %v\n%s%s", err, stdout.String(), stderr.String())
+	}
+}
+
+// TestExternalCAPASystem composes the two modelled reconcilers over one
+// Cluster (system.yaml): the Cluster API core and the EKS control plane are
+// boundaries that provide the Cluster and the control plane, the three
+// bindings derive from the controllers' reads (ADR-0010), extract and
+// generate pass in strict mode and arch check samples the composed model
+// where Quint is installed.
+func TestExternalCAPASystem(t *testing.T) {
+	loadCAPA(t)
+	projectPath := filepath.Join(capaDir, "system.yaml")
+	out := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	for _, command := range []string{"extract", "generate"} {
+		stdout.Reset()
+		stderr.Reset()
+		if err := run([]string{"--strict", "--project", projectPath, "--out", out, command}, &stdout, &stderr); err != nil {
+			t.Fatalf("arch %s: %v\n%s", command, err, stderr.String())
+		}
+	}
+	var composed compositionDoc
+	if err := krm.ReadResult(filepath.Join(out, compositionFile), compositionKind, &composed); err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]bool{}
+	for _, l := range composed.Links {
+		links[l.From+" -> "+l.To] = true
+	}
+	for _, want := range []string{
+		"clusterapi.cluster -> awscluster.cluster_v1beta2_cluster_x_k8s_io",
+		"clusterapi.cluster -> awsmanagedcluster.cluster_v1beta2_cluster_x_k8s_io",
+		"ekscontrolplane.controlPlane -> awsmanagedcluster.awsmanagedcontrolplane_v1beta2_controlplane_cluster_x_k8s_io",
+	} {
+		if !links[want] {
+			t.Fatalf("binding %s missing in %+v", want, composed.Links)
 		}
 	}
 	if os.Getenv("QUINT_BIN") == "" {

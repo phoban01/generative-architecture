@@ -1,0 +1,37 @@
+apiVersion: architecture.local/v1alpha1
+kind: BoundaryModel
+metadata:
+  name: eks-control-plane
+spec:
+  # The AWSManagedControlPlane reconciler of the same module provisions the
+  # EKS control plane and publishes its endpoint and failure domains; the
+  # system models the AWSManagedCluster reconciler that copies them.
+  upstream: sigs.k8s.io/cluster-api-provider-aws/v2
+  version: v2.13.1
+  model: eks-control-plane-model.yaml
+  owns:
+  - {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+  watches:
+  - id: controlPlanes
+    resource: {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+  effects:
+  - id: readControlPlane
+    resource: {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+    operation: get
+    consistency: cached
+  - id: patchControlPlane
+    resource: {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+    operation: patch
+    consistency: direct
+  ports:
+    # The control plane the AWSManagedCluster copies from.
+    controlPlane:
+      state: eks_active
+      resource: {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+      direction: out
+  assumptions:
+  - id: endpoint
+    statement: The reconciler sets spec.controlPlaneEndpoint and status.failureDomains of the AWSManagedControlPlane once the EKS cluster is active; the AWSManagedCluster copies both.
+    evidence: declared
+    reference: https://cluster-api-aws.sigs.k8s.io/topics/eks/
+    conformance: {kind: documentation, reference: https://cluster-api-aws.sigs.k8s.io/topics/eks/}

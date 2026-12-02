@@ -60,6 +60,10 @@ stay in the support report.
 - `cluster.yaml`, `cluster-abstraction.yaml` and `cluster-externals.yaml` model
   the `AWSCluster` reconciler alone; `TestExternalCAPACluster` extracts,
   generates and checks it.
+- `system.yaml`, `system-abstraction.yaml` and the two boundaries under
+  `boundaries/` (Cluster API core, EKS control plane) compose both modelled
+  reconcilers over one Cluster; `TestExternalCAPASystem` extracts, generates
+  and checks the composed model.
 - `managed.yaml` and `managed-abstraction.yaml` model the `AWSManagedCluster`
   reconciler alone (`spec.reconcilers`); `TestExternalCAPAManagedCluster`
   extracts, generates and checks it.

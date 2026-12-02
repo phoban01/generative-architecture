@@ -1,0 +1,45 @@
+apiVersion: architecture.local/v1alpha1
+kind: BoundaryModel
+metadata:
+  name: cluster-api-core
+spec:
+  # The Cluster API core controllers own the Cluster and the Machine. The
+  # system models no core controller; it declares what it relies on.
+  upstream: sigs.k8s.io/cluster-api
+  version: v1.13.4
+  model: cluster-api-model.yaml
+  owns:
+  - {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+  - {group: cluster.x-k8s.io, version: v1beta2, kind: Machine}
+  watches:
+  - id: clusters
+    resource: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+  - id: infrastructure
+    resource: {group: infrastructure.cluster.x-k8s.io, version: v1beta2, kind: AWSCluster}
+  effects:
+  - id: readCluster
+    resource: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+    operation: get
+    consistency: cached
+  - id: patchClusterStatus
+    resource: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+    operation: patch
+    consistency: direct
+    subresource: status
+  ports:
+    # The Cluster the system reads; its pause state is the port's state.
+    cluster:
+      state: core_paused
+      resource: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+      direction: out
+  assumptions:
+  - id: ownerReference
+    statement: The Cluster controller sets the controller owner reference of the infrastructure object its spec.infrastructureRef names to the Cluster, so the provider's owner read finds the Cluster.
+    evidence: declared
+    reference: https://cluster-api.sigs.k8s.io/developer/providers/contracts/infra-cluster
+    conformance: {kind: documentation, reference: https://cluster-api.sigs.k8s.io/developer/providers/contracts/infra-cluster}
+  - id: paused
+    statement: Setting spec.paused on the Cluster pauses every provider reconcile of its objects; the providers mirror it into their Paused condition.
+    evidence: declared
+    reference: https://cluster-api.sigs.k8s.io/developer/providers/contracts/infra-cluster#infracluster-pausing
+    conformance: {kind: documentation, reference: https://cluster-api.sigs.k8s.io/developer/providers/contracts/infra-cluster#infracluster-pausing}

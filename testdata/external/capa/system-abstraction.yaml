@@ -1,0 +1,101 @@
+apiVersion: architecture.local/v1alpha1
+kind: Abstraction
+metadata:
+  name: capa-system
+spec:
+  # The AWSManagedCluster and AWSCluster reconcilers over one Cluster: the
+  # union of managed-abstraction.yaml and cluster-abstraction.yaml.
+  resources:
+    - gvk: {group: infrastructure.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedCluster}
+      objects:
+        - {id: mc, namespace: default, name: prod}
+      fields:
+        - {path: [metadata, ownerReferences, name], type: string}
+        - {path: [status, ready], type: bool}
+        - {path: [spec, controlPlaneEndpoint], type: string}
+        - {path: [status, failureDomains], type: string}
+        - {path: [status, conditions, Paused], name: pausedCondition, type: bool}
+      valueDomains:
+        metadata.ownerReferences.name: ['"prod"']
+        status.ready: ['false', 'true']
+        spec.controlPlaneEndpoint: ['""', '"endpoint"']
+        status.failureDomains: ['""', '"domains"']
+        pausedCondition: ['false', 'true']
+      identity:
+        - [metadata, name]
+      references:
+        - owner: true
+          targetGVK: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+    - gvk: {group: infrastructure.cluster.x-k8s.io, version: v1beta2, kind: AWSCluster}
+      objects:
+        - {id: ac, namespace: default, name: prod}
+      fields:
+        - {path: [metadata, ownerReferences, name], type: string}
+        - {path: [metadata, deletionTimestamp], type: string}
+        - path: [metadata, finalizers, awscluster.infrastructure.cluster.x-k8s.io]
+          name: clusterFinalizer
+          type: bool
+        - {path: [status, ready], type: bool}
+        - {path: [status, conditions, ClusterSecurityGroupsReady], name: sgReady, type: bool}
+        - {path: [status, conditions, BastionHostReady], name: bastionReady, type: bool}
+        - {path: [status, conditions, S3BucketCreated], name: bucketReady, type: bool}
+        - {path: [status, conditions, Paused], name: pausedCondition, type: bool}
+      valueDomains:
+        metadata.ownerReferences.name: ['"prod"']
+        metadata.deletionTimestamp: ['""', '"2026-01-01T00:00:00Z"']
+        clusterFinalizer: ['false', 'true']
+        status.ready: ['false', 'true']
+        sgReady: ['false', 'true']
+        bastionReady: ['false', 'true']
+        bucketReady: ['false', 'true']
+        pausedCondition: ['false', 'true']
+      identity:
+        - [metadata, name]
+      references:
+        - owner: true
+          targetGVK: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+    # The one Cluster both infrastructure objects belong to.
+    - gvk: {group: cluster.x-k8s.io, version: v1beta2, kind: Cluster}
+      objects:
+        - {id: cluster, namespace: default, name: prod}
+      fields:
+        - {path: [spec, paused], type: bool}
+        - {path: [spec, controlPlaneRef, name], type: string}
+      valueDomains:
+        spec.paused: ['false', 'true']
+        spec.controlPlaneRef.name: ['"prod-cp"']
+      identity:
+        - [metadata, name]
+    - gvk: {group: controlplane.cluster.x-k8s.io, version: v1beta2, kind: AWSManagedControlPlane}
+      objects:
+        - {id: cp, namespace: default, name: prod-cp}
+      fields:
+        - {path: [spec, controlPlaneEndpoint], type: string}
+        - {path: [status, failureDomains], type: string}
+      valueDomains:
+        spec.controlPlaneEndpoint: ['""', '"endpoint"']
+        status.failureDomains: ['""', '"domains"']
+      identity:
+        - [metadata, name]
+  locals:
+    - {name: isPaused, type: bool}
+    - {name: conditionChanged, type: bool}
+    - {name: allErrs, type: bool}
+    - {name: deps, type: int, values: ['0', '1']}
+    - {name: depsFailed, type: bool}
+    - {name: needsRequeue, type: bool}
+    - {name: lbFailed, type: bool}
+    - {name: eventBridge, type: bool}
+    - {name: externalGC, type: bool}
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  excludes:
+    - the AWS resources themselves; each service call is an external effect with an ok and an error outcome
+    - the load balancer reconcile, its conditions and the control plane endpoint; its result is a choice
+    - the dependent AWSMachines; their count is a choice
+    - the failure domains of the private subnets
+    - the pause annotations; only the Cluster's spec.paused pauses
+    - the watch filter label and the externally-managed annotation; their predicates pass
+    - the host and port of the control plane endpoint and the failure domains; both are opaque values
+    - Kubernetes API errors and retries

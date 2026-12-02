@@ -1,0 +1,18 @@
+apiVersion: architecture.local/v1alpha1
+kind: TransitionModel
+metadata:
+  name: cluster-api-core
+spec:
+  name: ClusterAPICore
+  # The core controllers' view of the one Cluster: an operator may pause and
+  # unpause it at any time.
+  state:
+    core_paused: {type: bool, initial: 'false'}
+  actions:
+  - name: pause
+    guard: '!core_paused'
+    updates: {core_paused: 'true'}
+  - name: unpause
+    guard: core_paused
+    updates: {core_paused: 'false'}
+  properties: []
