@@ -84,7 +84,7 @@ type inventory struct {
 // the fields it selects on a local of an abstracted resource resolve, and
 // the map keys it selects complete each map literal; any other field is
 // unresolved.
-func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstraction.Abstraction, decl *project.Controller, cat *catalog.Catalog) (*goflow.Program, []report.Item, []report.Item) {
+func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstraction.Abstraction, decl *project.Controller, cat *catalog.Catalog, external map[goflow.Callee]ir.Effect) (*goflow.Program, []report.Item, []report.Item) {
 	inv := &inventory{
 		fset: l.Package.Fset, info: l.Package.TypesInfo, pkg: l.Package, file: relative(root, l.Path), body: l.Func.Body,
 		scope: map[string]expr.Symbol{}, keys: map[string][]string{},
@@ -115,6 +115,7 @@ func extractReconcile(root string, c ir.Controller, l goflow.Loaded, abs *abstra
 		}
 		opts.Bindings, opts.Pure, opts.Outside, opts.Logging = bindings, pure, outside, declaredLogging(*decl)
 		opts.Aliases = decl.Aliases
+		opts.External = external
 		effects, err := clientEffects(*decl)
 		if err != nil {
 			return nil, []report.Item{{Kind: "declaration", Construct: decl.Name, Reason: err.Error(), Location: report.Location{File: relative(root, l.Path)}}}, nil

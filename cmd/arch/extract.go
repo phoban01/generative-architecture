@@ -106,6 +106,10 @@ func extract(p project.Project) (ir.Document, *report.Support, error) {
 	// spec.reconcilers selects the reconcilers to model; the others are
 	// summarized as not selected, and a selection that matches nothing is
 	// an error.
+	external, err := loadExternals(p)
+	if err != nil {
+		return doc, nil, err
+	}
 	selected := map[string]bool{}
 	for _, name := range p.Spec.Reconcilers {
 		selected[name] = false
@@ -119,7 +123,7 @@ func extract(p project.Project) (ir.Document, *report.Support, error) {
 			selected[c.Receiver] = true
 		}
 		doc.Controllers = append(doc.Controllers, c)
-		if err := extractController(p, c, cat, abs, &doc, support); err != nil {
+		if err := extractController(p, c, cat, abs, external, &doc, support); err != nil {
 			return doc, nil, fmt.Errorf("controller %s: %w", c.ID, err)
 		}
 	}
@@ -135,7 +139,7 @@ func extract(p project.Project) (ir.Document, *report.Support, error) {
 // extraction read of its SetupWithManager and Reconcile methods to the
 // support report. A failure to locate or type-check Reconcile is an
 // unsupported item at the controller.
-func extractController(p project.Project, c ir.Controller, cat *catalog.Catalog, abs *abstraction.Abstraction, doc *ir.Document, support *report.Support) error {
+func extractController(p project.Project, c ir.Controller, cat *catalog.Catalog, abs *abstraction.Abstraction, external map[goflow.Callee]ir.Effect, doc *ir.Document, support *report.Support) error {
 	loc := report.Location{File: c.Provenance.Source.File, Line: c.Provenance.Source.Line}
 	support.Included = append(support.Included, report.Item{Kind: "controller", Construct: c.ID, Location: loc})
 	l, err := goflow.Load(p.Root, goflow.Selector{Package: c.Package, Receiver: c.Receiver, Method: reconcileMethod})
@@ -173,7 +177,7 @@ func extractController(p project.Project, c ir.Controller, cat *catalog.Catalog,
 	if d, ok := p.Spec.Controller(c.Receiver); ok {
 		decl = &d
 	}
-	program, unsupported, unresolved := extractReconcile(p.Root, c, l, abs, decl, cat)
+	program, unsupported, unresolved := extractReconcile(p.Root, c, l, abs, decl, cat, external)
 	support.Unsupported = append(support.Unsupported, unsupported...)
 	support.Unresolved = append(support.Unresolved, unresolved...)
 	if program != nil {

@@ -1,0 +1,35 @@
+apiVersion: architecture.local/v1alpha1
+kind: Project
+metadata:
+  name: external
+spec:
+  # A reconciler that calls a cloud service, declared as an external effect
+  # with two outcomes (ARCH-13), before it labels its ConfigMap.
+  module: github.com/phoban01/generative-architecture
+  packages:
+    - ./cmd/arch/testdata/external
+  catalog:
+    discovery:
+      - discovery.json
+  abstraction: abstraction.yaml
+  externals:
+    - externals.yaml
+  runtime:
+    profile: controller-runtime
+    maxTicks: 20
+  bounds:
+    maxObjectsPerResource: 1
+    maxInvocations: 3
+  controllers:
+    - receiver: Reconciler
+      name: external
+      workers: 1
+      retryTicks: 2
+      key: source
+      effects:
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
+          effect: readConfigMap
+        - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Update
+          effect: labelConfigMap
+  initial:
+    source: '""'

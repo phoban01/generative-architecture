@@ -173,7 +173,7 @@ func (x *extraction) localVariable(local string, f abstraction.Field) string {
 }
 
 // extractOptions builds the typed-frontend options for Reconcile.
-func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.Controller, cat *catalog.Catalog) (*extraction, goflow.Options, error) {
+func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.Controller, cat *catalog.Catalog, external map[goflow.Callee]ir.Effect) (*extraction, goflow.Options, error) {
 	effects, err := clientEffects(decl)
 	if err != nil {
 		return nil, goflow.Options{}, err
@@ -293,6 +293,7 @@ func extractOptions(l goflow.Loaded, abs abstraction.Abstraction, decl project.C
 		}
 	}
 	opts.Aliases = decl.Aliases
+	opts.External = external
 	opts.Call = x.call
 	opts.ElementCall = x.elementCall
 	opts.Field = x.field

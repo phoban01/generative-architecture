@@ -1,0 +1,18 @@
+apiVersion: architecture.local/v1alpha1
+kind: ExternalEffects
+metadata:
+  name: external
+spec:
+  effects:
+    # The cloud call succeeds or fails; the environment chooses.
+    - id: ensureCloud
+      target:
+        package: github.com/phoban01/generative-architecture/cmd/arch/testdata/external
+        receiver: Cloud
+        func: Ensure
+      outcomes:
+        - name: ok
+          guard: 'true'
+        - name: failed
+          guard: 'true'
+          error: true

@@ -61,6 +61,8 @@ type controllerModel struct {
 	// properties are the authored constraints, written against the
 	// generated names.
 	properties []model.Property
+	// external are the declared external effects by identifier (ARCH-13).
+	external map[string]ir.Effect
 	// scope is the symbol table extraction built: the outcome symbols of
 	// summarized errors, such as err_notFound, become process locals.
 	scope map[string]expr.Symbol
@@ -152,7 +154,9 @@ func (c controllerModel) build() (model.Spec, []effect.Descriptor, error) {
 		if n.ReturnError != "" && n.ReturnError != "true" && n.ReturnError != "false" && identifierPattern.MatchString(string(n.ReturnError)) {
 			locals[string(n.ReturnError)] = model.Variable{Type: abstraction.TypeBool, Initial: "false"}
 		}
-		if n.Effect == "" {
+		if n.Effect == "" || n.Kind == goflow.KindEffect {
+			// An external effect addresses no abstracted object; its declared
+			// outcomes expand in the process (ARCH-13).
 			continue
 		}
 		o, ok := objects[n.Bindings["$exists"]]
@@ -241,7 +245,7 @@ func (c controllerModel) build() (model.Spec, []effect.Descriptor, error) {
 	}
 
 	spec, err := process.Expand(model.Spec{Name: c.name, State: state, Effects: effects, Domains: c.abs.Spec.Populations()}, c.program, process.Config{
-		PC: pcVariable, Finished: finishedVariable, Outcome: outcomeVariable, Results: []string{"", failedVariable}, Summaries: summaries.Builtin(),
+		PC: pcVariable, Finished: finishedVariable, Outcome: outcomeVariable, Results: []string{"", failedVariable}, Summaries: summaries.Builtin(), External: c.external,
 	})
 	if err != nil {
 		return model.Spec{}, nil, err

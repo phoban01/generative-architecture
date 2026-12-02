@@ -10,6 +10,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/abstraction"
 	"github.com/phoban01/generative-architecture/pkg/adaptergen"
 	cr "github.com/phoban01/generative-architecture/pkg/controllerruntime"
+	"github.com/phoban01/generative-architecture/pkg/goflow"
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/summaries"
 )
@@ -40,6 +41,11 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		return nil, "a replay adapter covers a model of one controller without boundaries", nil
 	}
 	o := gen.controllers[0]
+	for _, n := range o.program.Nodes {
+		if n.Kind == goflow.KindEffect {
+			return nil, "a controller with external effects needs the interface gate the replay does not generate yet (ARCH-13)", nil
+		}
+	}
 	if len(o.decl.Choices) > 0 || len(o.decl.Outside) > 0 {
 		return nil, "a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)", nil
 	}

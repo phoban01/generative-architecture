@@ -213,7 +213,11 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 	if err != nil {
 		return controllerOutput{}, fmt.Errorf("controller %s: %w", c.ID, err)
 	}
-	x, opts, err := extractOptions(l, abs, decl, cat)
+	external, err := loadExternals(p)
+	if err != nil {
+		return controllerOutput{}, err
+	}
+	x, opts, err := extractOptions(l, abs, decl, cat, external)
 	if err != nil {
 		return controllerOutput{}, located(p.Root, err)
 	}
@@ -229,7 +233,7 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 		}
 		program.Locals[name] = expr.Symbol{Type: abstraction.TypeString, Quint: name}
 	}
-	cm := controllerModel{name: modelName(p.Name), abs: abs, decl: decl, initial: p.Spec.Initial, maxTicks: p.Spec.Runtime.MaxTicks, program: *program, scope: program.Symbols}
+	cm := controllerModel{name: modelName(p.Name), abs: abs, decl: decl, initial: p.Spec.Initial, maxTicks: p.Spec.Runtime.MaxTicks, program: *program, scope: program.Symbols, external: goflow.ExternalByID(external)}
 	spec, effects, err := cm.build()
 	if err != nil {
 		return controllerOutput{}, fmt.Errorf("controller %s: %w", c.ID, err)
@@ -242,7 +246,7 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 	if out.process, err = irProcess(c, *program, effects, file); err != nil {
 		return controllerOutput{}, err
 	}
-	out.irEffects = irEffects(c, effects)
+	out.irEffects = append(irEffects(c, effects), externalEffects(c, *program, external)...)
 	return out, nil
 }
 

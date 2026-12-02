@@ -958,3 +958,33 @@ func TestGeneratePausedCondition(t *testing.T) {
 		t.Fatalf("patched %+v", patched)
 	}
 }
+
+// A call declared in an ExternalEffects document the project names is an
+// external effect: its declared outcomes expand in the process, the error
+// outcome sets the call's error, and the IR carries the effect as declared
+// (ARCH-13).
+func TestGenerateExternalEffect(t *testing.T) {
+	out, err := generateTo(t, "testdata/external/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec model.Spec
+	if _, err := krm.Read(filepath.Join(out, specFile), "TransitionModel", &spec); err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]model.Action{}
+	for _, a := range spec.Actions {
+		actions[a.Name] = a
+	}
+	ok, failed := actions["ensureCloud_ok"], actions["ensureCloud_failed"]
+	if ok.Name == "" || failed.Name == "" || ok.Updates["err"] != "false" || failed.Updates["err"] != "true" {
+		t.Fatalf("external outcomes ok %+v failed %+v in %v", ok, failed, slices.Sorted(maps.Keys(actions)))
+	}
+	c4, err := os.ReadFile(filepath.Join(out, likec4Dir, "model.c4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(c4), "ensureCloud: outcomes ok, failed; evidence: declared") {
+		t.Fatalf("the workspace does not carry the declared external effect:\n%s", c4)
+	}
+}

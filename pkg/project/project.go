@@ -60,7 +60,11 @@ type Spec struct {
 	// Reconcilers selects, by receiver type name, the discovered reconcilers
 	// the project models; the others are listed in the support report as
 	// not selected. Empty selects every reconciler of the packages.
-	Reconcilers []string       `yaml:"reconcilers,omitempty"`
+	Reconcilers []string `yaml:"reconcilers,omitempty"`
+	// Externals names ExternalEffects documents (ARCH-13): the calls outside
+	// the Kubernetes API the controllers perform, by callee symbol, with
+	// their declared outcomes. Relative to the document.
+	Externals   []string       `yaml:"externals,omitempty"`
 	Catalog     Catalog        `yaml:"catalog,omitempty"`
 	Constraints []string       `yaml:"constraints,omitempty"`
 	Boundaries  []Boundary     `yaml:"boundaries,omitempty"`
@@ -190,7 +194,7 @@ func (s Spec) Validate() error {
 		}
 		return []string{v}
 	}
-	for field, paths := range map[string][]string{"catalog.crds": s.Catalog.CRDs, "catalog.discovery": s.Catalog.Discovery, "constraints": s.Constraints, "boundaries": boundaryPaths(s.Boundaries), "abstraction": single(s.Abstraction), "viewHints": single(s.ViewHints)} {
+	for field, paths := range map[string][]string{"catalog.crds": s.Catalog.CRDs, "catalog.discovery": s.Catalog.Discovery, "constraints": s.Constraints, "externals": s.Externals, "boundaries": boundaryPaths(s.Boundaries), "abstraction": single(s.Abstraction), "viewHints": single(s.ViewHints)} {
 		for _, rel := range paths {
 			if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(filepath.ToSlash(rel), "../") {
 				return fmt.Errorf("%s: path %q must be relative to the document and inside its directory", field, rel)
@@ -224,6 +228,7 @@ func (p Project) Documents() []string {
 	out = append(out, p.Spec.Catalog.CRDs...)
 	out = append(out, p.Spec.Catalog.Discovery...)
 	out = append(out, p.Spec.Constraints...)
+	out = append(out, p.Spec.Externals...)
 	out = append(out, boundaryPaths(p.Spec.Boundaries)...)
 	if p.Spec.Abstraction != "" {
 		out = append(out, p.Spec.Abstraction)
