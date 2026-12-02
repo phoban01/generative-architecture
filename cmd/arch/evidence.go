@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 
-	"github.com/phoban01/generative-architecture/pkg/boundary"
 	"github.com/phoban01/generative-architecture/pkg/composition"
 	"github.com/phoban01/generative-architecture/pkg/conformance"
 	"github.com/phoban01/generative-architecture/pkg/ir"
@@ -85,9 +85,7 @@ func loadEvidence(g globals) (evidence, []report.Finding, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return ev, nil, err
 	}
-	if ev.assumptions, err = boundaryAssumptions(p); err != nil {
-		return ev, nil, err
-	}
+	ev.assumptions = assumptionResults(doc)
 	if ev.receipt, err = readReceipt(filepath.Join(g.out, receiptsFile)); err != nil {
 		return ev, nil, err
 	}
@@ -233,18 +231,12 @@ func violatedProperty(err error) string {
 	return ""
 }
 
-// boundaryAssumptions lists the assumptions of every boundary the project
-// document names, in document order, under the boundary's component name.
-func boundaryAssumptions(p project.Project) ([]report.AssumptionResult, error) {
+// assumptionResults lists the assumptions the IR recorded from the
+// boundaries the project names, in IR order, for the verification report.
+func assumptionResults(doc ir.Document) []report.AssumptionResult {
 	var out []report.AssumptionResult
-	for _, decl := range p.Spec.Boundaries {
-		b, err := boundary.Load(filepath.Join(p.Dir, decl.Path))
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range b.Spec.Assumptions {
-			out = append(out, report.AssumptionResult{Component: decl.ComponentName(), ID: a.ID, Statement: a.Statement, Evidence: string(a.Evidence), Conformance: a.Conformance.Kind, Reference: a.Conformance.Reference})
-		}
+	for _, a := range doc.Assumptions {
+		out = append(out, report.AssumptionResult{Component: a.Component, ID: strings.TrimPrefix(a.ID, a.Component+"/"), Statement: a.Statement, Evidence: string(a.Evidence), Conformance: a.Conformance, Reference: a.ConformanceReference})
 	}
-	return out, nil
+	return out
 }

@@ -448,10 +448,13 @@ contract fail until a `links` entry picks one. The boundary component has
 evidence `assumed`. In the composed model the consumer's `reconcile` stays
 disabled until Flux has applied and marked the Kustomization ready.
 
-The verification report of a composed run lists each boundary's assumptions
-in an `assumptions` section, with their evidence and conformance hooks, and
-the context view draws the boundary as an assumed component. No run checks
-an assumption.
+`arch extract` records each boundary's assumptions in the IR under the
+boundary's component name, with the boundary document, its upstream and
+its version as provenance, so `arch diff` reports an assumption that was
+added, dropped or reworded. The verification report of a composed run lists
+them in an `assumptions` section, with their evidence and conformance hooks,
+and the context view draws the boundary as an assumed component. No run
+checks an assumption.
 
 A binding establishes connectivity only. Protocol conformance is a
 separate check (`ProtocolContract`, `composition.ComposeWithProtocols`).

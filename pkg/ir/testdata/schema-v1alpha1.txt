@@ -1,3 +1,11 @@
+Assumption.component
+Assumption.conformance
+Assumption.conformanceReference
+Assumption.evidence
+Assumption.id
+Assumption.provenance Provenance
+Assumption.reference
+Assumption.statement
 Callee.func
 Callee.package
 Callee.receiver
@@ -18,6 +26,7 @@ Controller.package
 Controller.provenance Provenance
 Controller.receiver
 Controller.setup Source
+Document.assumptions Assumption
 Document.constraints Constraint
 Document.contracts ContractImplementation
 Document.controllers Controller

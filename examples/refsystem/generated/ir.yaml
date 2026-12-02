@@ -189,3 +189,72 @@ status:
           line: 87
           sha256: 3406e691cf65d6c82a90a0c49b779170b78880da6cf013656973080157a51588
         generator: watchgen
+  assumptions:
+    - id: flux/interval
+      component: flux
+      statement: The controller reconciles each Kustomization again after spec.interval, which the model shows as a periodic requeue (tick).
+      evidence: declared
+      reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#interval
+      conformance: documentation
+      conformanceReference: https://fluxcd.io/flux/components/kustomize/kustomizations/#interval
+      provenance:
+        module: github.com/fluxcd/kustomize-controller
+        moduleVersion: v1.4.0
+        source:
+          file: boundaries/flux/kustomization.yaml
+          sha256: 2b3650853dcdda30a39a90834bdde34db62d8fe5af51c0a3fd811420f143e65e
+        generator: boundary
+    - id: flux/serverSideApply
+      component: flux
+      statement: The controller applies the built manifests with server-side apply, with field manager kustomize-controller.
+      evidence: declared
+      reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#controlling-the-apply-behavior-of-resources
+      conformance: envtest
+      conformanceReference: pkg/boundary.TestEnvtestServerSideApplyFieldManager
+      provenance:
+        module: github.com/fluxcd/kustomize-controller
+        moduleVersion: v1.4.0
+        source:
+          file: boundaries/flux/kustomization.yaml
+          sha256: 2b3650853dcdda30a39a90834bdde34db62d8fe5af51c0a3fd811420f143e65e
+        generator: boundary
+    - id: flux/dependsOn
+      component: flux
+      statement: The controller does not apply a Kustomization until every Kustomization in spec.dependsOn is ready.
+      evidence: declared
+      reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#dependencies
+      conformance: documentation
+      conformanceReference: https://fluxcd.io/flux/components/kustomize/kustomizations/#dependencies
+      provenance:
+        module: github.com/fluxcd/kustomize-controller
+        moduleVersion: v1.4.0
+        source:
+          file: boundaries/flux/kustomization.yaml
+          sha256: 2b3650853dcdda30a39a90834bdde34db62d8fe5af51c0a3fd811420f143e65e
+        generator: boundary
+    - id: flux/prune
+      component: flux
+      statement: When spec.prune is true, the controller deletes the objects that an earlier apply created and the current source no longer contains.
+      evidence: declared
+      reference: https://fluxcd.io/flux/components/kustomize/kustomizations/#prune
+      conformance: documentation
+      conformanceReference: https://fluxcd.io/flux/components/kustomize/kustomizations/#prune
+      provenance:
+        module: github.com/fluxcd/kustomize-controller
+        moduleVersion: v1.4.0
+        source:
+          file: boundaries/flux/kustomization.yaml
+          sha256: 2b3650853dcdda30a39a90834bdde34db62d8fe5af51c0a3fd811420f143e65e
+        generator: boundary
+    - id: flux/readyAfterApply
+      component: flux
+      statement: The Ready condition becomes true only after an apply, and the next apply clears it until the health checks pass again.
+      evidence: assumed
+      conformance: none
+      provenance:
+        module: github.com/fluxcd/kustomize-controller
+        moduleVersion: v1.4.0
+        source:
+          file: boundaries/flux/kustomization.yaml
+          sha256: 2b3650853dcdda30a39a90834bdde34db62d8fe5af51c0a3fd811420f143e65e
+        generator: boundary

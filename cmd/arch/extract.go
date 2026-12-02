@@ -15,6 +15,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/phoban01/generative-architecture/pkg/abstraction"
+	"github.com/phoban01/generative-architecture/pkg/boundary"
 	"github.com/phoban01/generative-architecture/pkg/catalog"
 	"github.com/phoban01/generative-architecture/pkg/effect"
 	"github.com/phoban01/generative-architecture/pkg/goflow"
@@ -131,6 +132,9 @@ func extract(p project.Project) (ir.Document, *report.Support, error) {
 		if !selected[name] {
 			return doc, nil, fmt.Errorf("spec.reconcilers selects %s, which the packages do not declare", name)
 		}
+	}
+	if doc.Assumptions, err = boundaryAssumptions(p); err != nil {
+		return doc, nil, err
 	}
 	return doc, support, nil
 }
@@ -352,4 +356,27 @@ func relative(root, path string) string {
 		return filepath.ToSlash(rel)
 	}
 	return path
+}
+
+// boundaryAssumptions records the assumptions of every boundary the project
+// names, in document order, as IR records under the boundary's component
+// name. The boundary document's upstream, version and hash are the
+// provenance.
+func boundaryAssumptions(p project.Project) ([]ir.Assumption, error) {
+	var out []ir.Assumption
+	for _, decl := range p.Spec.Boundaries {
+		b, err := boundary.Load(filepath.Join(p.Dir, decl.Path))
+		if err != nil {
+			return nil, err
+		}
+		component := decl.ComponentName()
+		for _, a := range b.Spec.Assumptions {
+			out = append(out, ir.Assumption{
+				ID: ir.AssumptionID(component, a.ID), Component: component, Statement: a.Statement, Evidence: a.Evidence, Reference: a.Reference,
+				Conformance: a.Conformance.Kind, ConformanceReference: a.Conformance.Reference,
+				Provenance: ir.Provenance{Generator: "boundary", Module: b.Spec.Upstream, ModuleVersion: b.Spec.Version, Source: ir.Source{File: decl.Path, SHA256: b.SHA256}},
+			})
+		}
+	}
+	return out, nil
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/model"
 	"github.com/phoban01/generative-architecture/pkg/project"
 	"github.com/phoban01/generative-architecture/pkg/report"
@@ -49,8 +50,9 @@ func TestViolatedProperty(t *testing.T) {
 	}
 }
 
-// The assumptions of the boundaries a project document names enter the
-// report under the boundary's component name.
+// The assumptions of the boundaries a project document names enter the IR
+// under the boundary's component name, and the report lists them from the
+// IR.
 func TestBoundaryAssumptionsOfReferenceSystem(t *testing.T) {
 	p, err := project.Load("../../examples/refsystem/project.yaml")
 	if err != nil {
@@ -60,7 +62,14 @@ func TestBoundaryAssumptionsOfReferenceSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(assumptions) != 5 || assumptions[0].Component != "flux" || assumptions[0].ID != "interval" || assumptions[0].Conformance != "documentation" || assumptions[4].ID != "readyAfterApply" || assumptions[4].Evidence != "assumed" {
+	if len(assumptions) != 5 || assumptions[0].Component != "flux" || assumptions[0].ID != "flux/interval" || assumptions[0].Conformance != "documentation" || assumptions[4].ID != "flux/readyAfterApply" || assumptions[4].Evidence != ir.Assumed {
 		t.Fatalf("assumptions %+v", assumptions)
+	}
+	if prov := assumptions[0].Provenance; prov.Module != "github.com/fluxcd/kustomize-controller" || prov.ModuleVersion == "" || prov.Source.File != "boundaries/flux/kustomization.yaml" || prov.Source.SHA256 == "" {
+		t.Fatalf("provenance %+v", prov)
+	}
+	results := assumptionResults(ir.Document{Assumptions: assumptions})
+	if len(results) != 5 || results[0].ID != "interval" || results[0].Component != "flux" || results[0].Reference == "" || results[4].Evidence != "assumed" || results[4].Conformance != "none" {
+		t.Fatalf("results %+v", results)
 	}
 }

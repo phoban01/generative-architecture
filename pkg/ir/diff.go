@@ -14,6 +14,7 @@ const (
 	RecordProcess    = "process"
 	RecordContract   = "contract"
 	RecordConstraint = "constraint"
+	RecordAssumption = "assumption"
 )
 
 // Change is one record that differs between two documents. Fields lists
@@ -44,7 +45,7 @@ func (d Delta) Empty() bool {
 }
 
 // Diff compares the controllers, watches, effects, processes, contract
-// implementations and constraints of two documents. Provenance is not
+// implementations, constraints and assumptions of two documents. Provenance is not
 // content: a record that only moved in its file is not changed. Each list
 // in the result is sorted by kind and ID.
 func Diff(old, new Document) Delta {
@@ -56,6 +57,7 @@ func Diff(old, new Document) Delta {
 	d.compare(RecordProcess, index(old.Processes, func(p Process) string { return p.ID }), index(new.Processes, func(p Process) string { return p.ID }))
 	d.compare(RecordContract, index(old.Contracts, ContractImplementation.ID), index(new.Contracts, ContractImplementation.ID))
 	d.compare(RecordConstraint, index(old.Constraints, func(c Constraint) string { return c.ID }), index(new.Constraints, func(c Constraint) string { return c.ID }))
+	d.compare(RecordAssumption, index(old.Assumptions, func(a Assumption) string { return a.ID }), index(new.Assumptions, func(a Assumption) string { return a.ID }))
 	for _, list := range [][]Change{d.Added, d.Removed, d.Changed} {
 		sort.SliceStable(list, func(i, j int) bool {
 			if list[i].Kind != list[j].Kind {

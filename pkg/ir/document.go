@@ -49,10 +49,11 @@ type Document struct {
 	Processes   []Process                `yaml:"processes,omitempty"`
 	Contracts   []ContractImplementation `yaml:"contracts,omitempty"`
 	Constraints []Constraint             `yaml:"constraints,omitempty"`
+	Assumptions []Assumption             `yaml:"assumptions,omitempty"`
 }
 
-// Validate checks the schema version and that IDs are unique within each
-// list and that every watch and effect is itself valid.
+// Validate checks the schema version, that IDs are unique within each list
+// and that every watch, effect and assumption is itself valid.
 func (d Document) Validate() error {
 	if d.Schema != SchemaVersion {
 		return fmt.Errorf("unsupported IR schema %q; this build reads %s (docs/ir-schema.md)", d.Schema, SchemaVersion)
@@ -75,8 +76,16 @@ func (d Document) Validate() error {
 	if err := unique("constraint", len(d.Constraints), func(i int) string { return d.Constraints[i].ID }); err != nil {
 		return err
 	}
+	if err := unique("assumption", len(d.Assumptions), func(i int) string { return d.Assumptions[i].ID }); err != nil {
+		return err
+	}
 	for _, w := range d.Watches {
 		if err := w.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, a := range d.Assumptions {
+		if err := a.Validate(); err != nil {
 			return err
 		}
 	}

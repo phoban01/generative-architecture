@@ -18,6 +18,7 @@ func sampleDocument() Document {
 		Processes:   []Process{{ID: "p", Controller: "database", Method: "Reconcile", Entry: "n0", Nodes: []Node{{ID: "n0", Kind: NodeEffect, Effect: e.ID, Next: "n1", Source: Source{File: "c.go", Line: 3}}, {ID: "n1", Kind: NodeReturn}}, Provenance: prov}},
 		Contracts:   []ContractImplementation{{Contract: "endpoint", Version: "v1", Type: "example.org/p.DatabaseStatus", JSONPaths: map[string]string{"endpoint": ".status.endpoint"}, Evidence: Declared, Provenance: prov}},
 		Constraints: []Constraint{{ID: "c1", Name: "publishedRequiresInstance", Expression: "x == y", Scope: "database"}},
+		Assumptions: []Assumption{{ID: "flux/interval", Component: "flux", Statement: "The controller requeues after spec.interval.", Evidence: Declared, Conformance: "none", Provenance: prov}},
 	}
 }
 

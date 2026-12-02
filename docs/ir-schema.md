@@ -8,13 +8,13 @@ releases of `arch`.
 
 ## What the document holds
 
-The `status` of the document has a `schema` field and six record lists:
-controllers, watches, effects, processes, contract implementations and
-constraints. Each record has a stable ID derived from its content and
-source location, never from a position in a list. Each extracted record
-carries its provenance (generator, module, revision, source file and line,
-source hash) and its evidence kind: `extracted`, `observed`, `declared`,
-`assumed` or `unresolved`.
+The `status` of the document has a `schema` field and seven record lists:
+controllers, watches, effects, processes, contract implementations,
+constraints and assumptions. Each record has a stable ID derived from its
+content and source location, never from a position in a list. Each
+extracted record carries its provenance (generator, module, revision,
+source file and line, source hash) and its evidence kind: `extracted`,
+`observed`, `declared`, `assumed` or `unresolved`.
 
 `pkg/ir/testdata/schema-v1alpha1.txt` lists every field of the current
 schema by record type. The test `TestSchemaFields` keeps the list current.
