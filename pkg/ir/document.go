@@ -7,6 +7,9 @@ import (
 )
 
 // SchemaVersion is the IR document version this package reads and writes.
+// A breaking change to the records moves it and ships a migration in Read;
+// a compatible addition keeps it. docs/ir-schema.md has the policy and
+// testdata/schema-<version>.txt the field list TestSchemaFields pins.
 const SchemaVersion = "v1alpha1"
 
 // Kind is the KRM kind of an IR document.
@@ -52,7 +55,7 @@ type Document struct {
 // list and that every watch and effect is itself valid.
 func (d Document) Validate() error {
 	if d.Schema != SchemaVersion {
-		return fmt.Errorf("unsupported IR schema %q; expected %s", d.Schema, SchemaVersion)
+		return fmt.Errorf("unsupported IR schema %q; this build reads %s (docs/ir-schema.md)", d.Schema, SchemaVersion)
 	}
 	if err := unique("controller", len(d.Controllers), func(i int) string { return d.Controllers[i].ID }); err != nil {
 		return err

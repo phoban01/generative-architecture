@@ -94,7 +94,7 @@ What v0.1.x patch releases keep:
   `--strict`.
 - The document kinds and fields that v0.1.0 reads under
   `architecture.local/v1alpha1`.
-- The IR schema version `v1alpha1` (`pkg/ir`).
+- The IR schema version `v1alpha1` (`pkg/ir`); see [docs/ir-schema.md](ir-schema.md).
 
 A patch release fixes defects. It does not remove or rename any of these.
 
@@ -103,7 +103,7 @@ What may change in a minor release before v1:
 - Any exported identifier under `pkg/`. The packages are experimental.
 - Document kinds and fields. A change that breaks a document says so in
   the release notes.
-- The IR schema, with a new schema version.
+- The IR schema, with a new schema version and a migration from the previous one ([docs/ir-schema.md](ir-schema.md)).
 - Generated file formats, diagnostic text and report layout.
 - The supported Go releases and tool version ranges.
 
