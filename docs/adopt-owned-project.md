@@ -375,6 +375,16 @@ spec:
       expression: 'event != "writeTarget_ok" || ConfigMap_copy_data_value == snapshot'
 ```
 
+An event is the name of the action the model took. An effect outcome is
+`<effect>_<outcome>`, such as `writeTarget_ok`, after the effect name the
+controller declaration gives and the outcome the summary names. When a
+controller performs the same effect at more than one place, the actions
+are `<effect>_<k>_<outcome>` with `k` the position of the call in source
+order, such as `patchAWSCluster_1_ok`. Neither form names a process node,
+so a constraint survives an edit elsewhere in the method that renumbers
+the nodes. The branch, assign and return steps keep their node names
+(`node4_branch`); they are internal steps, not events for a constraint.
+
 ## 9. Generate, check, replay and render
 
 `arch generate` composes several controllers from their declarations. The

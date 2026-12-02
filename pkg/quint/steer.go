@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/phoban01/generative-architecture/pkg/conformance"
+	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/model"
 	"github.com/phoban01/generative-architecture/pkg/receipt"
 )
@@ -64,7 +65,8 @@ func Actions(m *model.Compiled) ([]string, error) {
 
 // ProcessActions lists the actions of m that advance a process: its
 // internal steps (named node<id>_<kind>) and the outcomes of its effects
-// (named <effect>_<outcome>), less the outcomes named in except.
+// (named <effect>_<outcome>, or <effect>_<k>_<outcome> for an effect the
+// process performs at several nodes), less the outcomes named in except.
 func ProcessActions(m *model.Compiled, except ...string) ([]string, error) {
 	actions, err := Actions(m)
 	if err != nil {
@@ -80,7 +82,7 @@ func ProcessActions(m *model.Compiled, except ...string) ([]string, error) {
 			out = append(out, a)
 			continue
 		}
-		if id, outcome, ok := strings.Cut(a, "_"); ok && effects[id] && !slices.Contains(except, outcome) {
+		if _, outcome, ok := ir.EffectOutcome(a, func(id string) bool { return effects[id] }); ok && !slices.Contains(except, outcome) {
 			out = append(out, a)
 		}
 	}

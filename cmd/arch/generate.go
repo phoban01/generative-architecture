@@ -310,7 +310,8 @@ func modelName(name string) string {
 }
 
 // irProcess converts the extracted program into an IR process. Node n has
-// the IR id "<n>", as the generated action node<n>_<outcome> names it.
+// the IR id "<n>"; its step actions are node<n>_<kind> and its effect
+// outcome actions follow ir.Process.EffectActions.
 func irProcess(c ir.Controller, program goflow.Program, effects []effect.Descriptor, file string) (ir.Process, error) {
 	id := strconv.Itoa
 	out := ir.Process{ID: c.Name, Controller: c.ID, Method: reconcileMethod, Entry: id(program.Entry), Provenance: c.Provenance}

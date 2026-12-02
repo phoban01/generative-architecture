@@ -80,14 +80,17 @@ func TestMinimizePrefixEdges(t *testing.T) {
 	}
 }
 
-func TestSourceLinksMapNodeEventsToNodeSources(t *testing.T) {
+func TestSourceLinksMapEventsToNodeSources(t *testing.T) {
 	p := ir.Process{Nodes: []ir.Node{
 		{ID: "3", Kind: ir.NodeEffect, Effect: "read", Source: ir.Source{File: "controller.go", Line: 10, SHA256: "a"}},
 		{ID: "12", Kind: ir.NodeBranch, Source: ir.Source{File: "controller.go", Line: 14, SHA256: "a"}},
+		{ID: "4", Kind: ir.NodeEffect, Effect: "write", Source: ir.Source{File: "controller.go", Line: 30, SHA256: "a"}},
+		{ID: "1", Kind: ir.NodeEffect, Effect: "write", Source: ir.Source{File: "controller.go", Line: 20, SHA256: "a"}},
 	}}
-	trace := conformance.Trace{States: []conformance.State{{Event: "init"}, {Event: "enqueue"}, {Event: "node3_read"}, {Event: "node12_else_branch"}, {Event: "node7_write"}, {Event: "node_x"}, {Event: "nodes"}}}
+	trace := conformance.Trace{States: []conformance.State{{Event: "init"}, {Event: "enqueue"}, {Event: "node3_read"}, {Event: "node12_else_branch"}, {Event: "node7_write"}, {Event: "node_x"}, {Event: "nodes"}, {Event: "read_found"}, {Event: "write_1_ok"}, {Event: "write_2_error"}}}
 	got := conformance.SourceLinks(trace, p)
-	want := []ir.Source{{}, {}, p.Nodes[0].Source, p.Nodes[1].Source, {}, {}, {}}
+	// write_1 is the write at line 20 (node 1), write_2 the one at line 30 (node 4).
+	want := []ir.Source{{}, {}, p.Nodes[0].Source, p.Nodes[1].Source, {}, {}, {}, p.Nodes[0].Source, p.Nodes[3].Source, p.Nodes[2].Source}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

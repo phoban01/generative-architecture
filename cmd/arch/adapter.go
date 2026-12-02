@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/phoban01/generative-architecture/pkg/abstraction"
@@ -52,10 +53,11 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 	objects := objectsOf(*gen.abs)
 	cached, written, read, listed := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	type effectNode struct {
-		id, operation, consistency string
-		object                     abstraction.Object
+		id, name, operation, consistency string
+		object                           abstraction.Object
 	}
 	var effects []effectNode
+	names := o.process.EffectActions()
 	for _, n := range o.program.Nodes {
 		if n.Effect == "" {
 			continue
@@ -74,7 +76,7 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 					}
 				}
 			}
-			effects = append(effects, effectNode{id: n.Effect, operation: n.Kind, consistency: n.Consistency})
+			effects = append(effects, effectNode{id: n.Effect, name: names[strconv.Itoa(n.ID)], operation: n.Kind, consistency: n.Consistency})
 			continue
 		}
 		if !ok {
@@ -88,9 +90,9 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		default:
 			written[obj.object.ID] = true
 		}
-		effects = append(effects, effectNode{id: n.Effect, operation: n.Kind, consistency: n.Consistency, object: obj.object})
+		effects = append(effects, effectNode{id: n.Effect, name: names[strconv.Itoa(n.ID)], operation: n.Kind, consistency: n.Consistency, object: obj.object})
 	}
-	sort.Slice(effects, func(i, j int) bool { return effects[i].id < effects[j].id })
+	sort.Slice(effects, func(i, j int) bool { return effects[i].name < effects[j].name })
 	var changed, cachedIDs []string
 	for _, id := range sortedObjectIDs(*gen.abs) {
 		if read[id] && !written[id] {
@@ -123,9 +125,9 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		for _, out := range s.Outcomes {
 			switch out.Error {
 			case "":
-				events = append(events, adaptergen.BoundaryEvent{Name: e.id + "_" + out.Name, Effect: e.id})
+				events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id})
 			case summaries.ErrorTransient:
-				events = append(events, adaptergen.BoundaryEvent{Name: e.id + "_" + out.Name, Effect: e.id, Error: true})
+				events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id, Error: true})
 			}
 		}
 		if e.object.Name != "" {

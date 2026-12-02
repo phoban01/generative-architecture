@@ -198,7 +198,7 @@ func TestExternalCAPACluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"readCluster_noOwner", "ensurePaused_patched", "reconcileNetwork_error", "deleteBastion_ok", "garbageCollect_ok"} {
+	for _, name := range []string{"readCluster_noOwner", "ensurePaused_patched", "reconcileNetwork_error", "deleteBastion_ok", "garbageCollect_ok", "patchAWSCluster_1_ok", "patchAWSCluster_2_ok"} {
 		if !strings.Contains(string(b), "name: "+name) {
 			t.Fatalf("the model has no action %s", name)
 		}

@@ -273,24 +273,21 @@ func (c controllerModel) build() (model.Spec, []effect.Descriptor, error) {
 	return spec, effects, nil
 }
 
-// renameEffectActions names the outcome actions of an effect node
-// <effect>_<outcome> instead of node<id>_<outcome> when the effect occurs
-// once.
+// renameEffectActions names the outcome actions of each effect node after
+// the effect, as ir.Process.EffectActions names them, instead of node<id>:
+// <effect>_<outcome>, or <effect>_<k>_<outcome> when the process performs
+// the effect at several nodes. Branch, assign and return steps keep their
+// node names; they are internal steps, not events for a constraint (CON-2).
 func renameEffectActions(spec *model.Spec, program goflow.Program) {
-	count := map[string]int{}
+	var p ir.Process
 	for _, n := range program.Nodes {
-		if n.Effect != "" {
-			count[n.Effect]++
-		}
+		p.Nodes = append(p.Nodes, ir.Node{ID: strconv.Itoa(n.ID), Effect: n.Effect, Source: ir.Source{Line: n.Line}})
 	}
-	for _, n := range program.Nodes {
-		if n.Effect == "" || count[n.Effect] != 1 {
-			continue
-		}
-		prefix := fmt.Sprintf("node%d_", n.ID)
+	for id, name := range p.EffectActions() {
+		prefix := "node" + id + "_"
 		for i, a := range spec.Actions {
 			if strings.HasPrefix(a.Name, prefix) {
-				spec.Actions[i].Name = n.Effect + "_" + strings.TrimPrefix(a.Name, prefix)
+				spec.Actions[i].Name = name + "_" + strings.TrimPrefix(a.Name, prefix)
 			}
 		}
 	}

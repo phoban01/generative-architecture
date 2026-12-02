@@ -55,19 +55,15 @@ func MinimizePrefix(m *model.Compiled, t Trace) (Trace, error) {
 }
 
 // SourceLinks maps each state of t to the source of the process node whose
-// action produced it. Actions generated from a process are named
-// node<id>_<operation>; the entry is zero-valued for any other event, such
-// as init or environment actions, and for ids absent from p. The result has
-// one entry per state.
+// action produced it: a step named node<id>_<operation> or an effect
+// outcome named after the effect (ir.Process.EffectActions). The entry is
+// zero-valued for any other event, such as init or environment actions.
+// The result has one entry per state.
 func SourceLinks(t Trace, p ir.Process) []ir.Source {
-	sources := map[string]ir.Source{}
-	for _, n := range p.Nodes {
-		sources[n.ID] = n.Source
-	}
 	out := make([]ir.Source, len(t.States))
 	for i, s := range t.States {
-		if id, ok := NodeID(s.Event); ok {
-			out[i] = sources[id]
+		if n, ok := p.ActionNode(s.Event); ok {
+			out[i] = n.Source
 		}
 	}
 	return out
