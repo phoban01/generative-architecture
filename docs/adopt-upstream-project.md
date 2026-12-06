@@ -214,21 +214,18 @@ controller declaration names the client effects, binds the decisions on
 the clock under `choices`, lists the clock under `pure`, and declares the
 schedule computation, the condition reader, the Job template and the
 object reference `outside` the model, with their results bound
-(ADR-0012, ADR-0013). With them in place the controller extracts and
-generates, in strict mode too:
+(ADR-0012, ADR-0013). It also names the reconciler's `Clock` field under
+`replay`, with the instant the replay fixes it to (ADR-0016). With them
+in place the controller extracts and generates, in strict mode too:
 
 ```sh
 arch --strict extract
 arch --strict generate
 ```
 
-```text
-no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)
-```
-
-`generated/` now holds the IR, the model, the process and the LikeC4
-workspace. `arch check` samples the model with Quint, and `arch render`
-draws it:
+`generated/` now holds the IR, the model, the process, the LikeC4
+workspace and the replay adapter under `adapter/`. `arch check` samples
+the model with Quint, and `arch render` draws it:
 
 ```sh
 arch --strict check
@@ -240,21 +237,37 @@ check passed (strict mode): 40 traces, 2400 transitions, 0 findings
 rendered generated/likec4 into generated/site with LikeC4 1.59.4
 ```
 
-Replay stays out: the model's decisions are choices the environment makes,
-and the replay injects no clock to make the implementation follow them.
-`arch replay` records that as one unsupported finding and reports the run
-as incomplete:
+`arch replay` builds the adapter inside the controller's module, so the
+module must require the library at the version of the `arch` you run.
+`go get` adds the requirement. Nothing in the module imports it, so a
+file with a build tag and blank imports keeps `go mod tidy` from
+removing it again; the pinned copy has one in `hack/archreplay.go`:
 
 ```sh
-arch replay
+go get github.com/phoban01/generative-architecture@v0.1.0
+```
+
+The model's decisions are choices the environment makes, so the replay
+does not force the controller along a trace. It schedules the trace's
+environment and runtime events, fixes the clock, and lets the controller
+take its own path. Each client call must be an effect the model admits
+at that point, each result must be a finish the model admits, and the
+projected objects must agree with a model state reached along the path.
+A path the model does not admit is a conformance finding (ADR-0016):
+
+```sh
+arch --strict replay
 ```
 
 ```text
-replay incomplete (inventory mode): 40 traces, 2400 transitions, 1 findings, 1 unsupported
+replay passed (strict mode): 40 traces, 2400 transitions, 0 findings
 ```
 
-`testdata/external/cronjob/report.yaml` records the pipeline up to that
-point as an `incomplete` `VerificationReport` with that one finding.
+`replay.yaml` counts the traces whose path the controller pinned and
+those it only contained, and records the clock instant. The pinned copy
+in this repository replaces the library with the checkout, and its
+`report.yaml` records the pipeline as a `VerificationReport` with no
+finding.
 
 ## 7. Write a boundary model when extraction is not possible
 

@@ -1,6 +1,6 @@
 # ADR-0016: Replay of controllers with choices, outside statements and external effects
 
-Status: proposed (2026-12-02)
+Status: accepted (2026-12-06); points 2 to 4 are built, point 1 is open
 
 ## Context
 
@@ -82,3 +82,13 @@ Replay injects what it controls and observes the rest.
   follow once the interface gate covers their service interfaces. A scope
   method declared as a merge patch is a client write and needs no gate.
 - Point 4 of ADR-0012 closes with this record.
+- Built on 2026-12-06 for the CronJob: `pkg/conformance.ReplayContained`
+  keeps a frontier of admitted model states, closed under process steps
+  and, lazily, under the choice actions that read the current node;
+  the generated adapter observes each gated client call and the
+  worker's result; `replay.clock` fixes the clock; `replay.yaml`
+  counts pinned and contained traces and records the instant. The
+  fake client registers the status subresource of every kind and the
+  owner index a `MatchingFields` list needs. The interface gate for
+  external effects (point 1) is the next increment, for the CAPA
+  reconcilers.

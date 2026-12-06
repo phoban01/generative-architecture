@@ -158,8 +158,8 @@ func TestExternalCronJobAbstraction(t *testing.T) {
 // or selected by the abstraction. No replay adapter generates, because the
 // controller reads a clock the replay does not inject, so replay cannot
 // run. The test turns the run into a VerificationReport and compares it
-// with the committed report.yaml: the result is incomplete for that one
-// reason. arch check needs Quint and runs in TestExternalCronJobCheck.
+// with the committed report.yaml. arch check and arch replay need Quint
+// and run in TestExternalCronJobCheck.
 // Rewrite the file with go test ./cmd/arch -run TestExternalCronJobPipelineReport -update-external.
 func TestExternalCronJobPipelineReport(t *testing.T) {
 	projectPath := filepath.Join(cronJobDir, "project.yaml")
@@ -176,19 +176,19 @@ func TestExternalCronJobPipelineReport(t *testing.T) {
 	if err := run([]string{"--project", projectPath, "--out", out, "generate"}, &stdout, &stderr); err != nil {
 		t.Fatalf("arch generate: %v\n%s", err, stderr.String())
 	}
-	const noAdapter = "no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)"
-	if !strings.Contains(stdout.String()+stderr.String(), noAdapter) {
-		t.Fatalf("arch generate did not report the missing adapter:\n%s%s", stdout.String(), stderr.String())
+	if strings.Contains(stdout.String()+stderr.String(), "no replay adapter") {
+		t.Fatalf("arch generate refused the adapter:\n%s%s", stdout.String(), stderr.String())
 	}
-	for _, name := range []string{irFile, specFile, "Model.qnt", "process.yaml", "receipts.yaml"} {
+	for _, name := range []string{irFile, specFile, "Model.qnt", "process.yaml", "receipts.yaml", filepath.Join(adapterDir, "main_generated.go")} {
 		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
 			t.Fatalf("arch generate wrote no %s: %v", name, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(out, adapterDir)); !os.IsNotExist(err) {
-		t.Fatalf("an adapter was generated: %v", err)
+	// The adapter sets the clock to the declared instant (ADR-0016).
+	main, err := os.ReadFile(filepath.Join(out, adapterDir, "main_generated.go"))
+	if err != nil || !strings.Contains(string(main), `fixedClock{t: time.Unix(1767225630, 0).UTC()}`) {
+		t.Fatalf("the adapter does not fix the clock: %v\n%s", err, main)
 	}
-	findings := []report.Finding{{Category: report.CategoryUnsupported, Message: "arch replay: not run: " + noAdapter}}
 
 	p, err := project.Load(projectPath)
 	if err != nil {
@@ -208,12 +208,11 @@ func TestExternalCronJobPipelineReport(t *testing.T) {
 	v := report.Verification{
 		Name:        p.Name,
 		Mode:        report.ModeInventory,
-		Scope:       "the unmodified controller extracts and generates a model; arch check samples it where Quint is installed, and replay did not run because no adapter generates for a controller with choices or outside statements",
+		Scope:       "the unmodified controller extracts and generates a model and a replay adapter; where Quint is installed, arch check samples the model and arch replay drives the controller through the traces with the clock fixed (ADR-0016)",
 		InputHashes: hashes,
-		Findings:    findings,
 	}
-	if got := v.Conclude(); got != report.Incomplete {
-		t.Fatalf("pipeline result %s, want %s", got, report.Incomplete)
+	if got := v.Conclude(); got != report.Passed {
+		t.Fatalf("pipeline result %s, want %s", got, report.Passed)
 	}
 	gotPath := filepath.Join(out, checkReport)
 	if err := v.Write(gotPath); err != nil {
@@ -238,8 +237,9 @@ func TestExternalCronJobPipelineReport(t *testing.T) {
 	}
 }
 
-// TestExternalCronJobCheck samples the generated CronJob model with Quint:
-// the first model of a controller that was not written for the extractor.
+// TestExternalCronJobCheck samples the generated CronJob model with Quint and
+// replays the controller through the traces: the first controller that was
+// not written for the extractor to run the whole pipeline.
 func TestExternalCronJobCheck(t *testing.T) {
 	if os.Getenv("QUINT_BIN") == "" {
 		t.Skip("QUINT_BIN unset")
@@ -247,15 +247,24 @@ func TestExternalCronJobCheck(t *testing.T) {
 	projectPath := filepath.Join(cronJobDir, "project.yaml")
 	out := t.TempDir()
 	var stdout, stderr bytes.Buffer
-	for _, command := range []string{"extract", "generate", "check"} {
+	for _, command := range []string{"extract", "generate", "check", "replay"} {
 		stdout.Reset()
 		stderr.Reset()
 		if err := run([]string{"--project", projectPath, "--out", out, command}, &stdout, &stderr); err != nil {
 			t.Fatalf("arch %s: %v\n%s", command, err, stderr.String())
 		}
+		if command == "check" && !strings.Contains(stdout.String(), "check passed") {
+			t.Fatalf("arch check:\n%s%s", stdout.String(), stderr.String())
+		}
 	}
-	if !strings.Contains(stdout.String(), "check passed") {
-		t.Fatalf("arch check:\n%s%s", stdout.String(), stderr.String())
+	// The controller takes its own path through the choices; the model
+	// admits it on every trace (ADR-0016).
+	if !strings.Contains(stdout.String(), "replay passed (inventory mode): 40 traces, 2400 transitions, 0 findings") {
+		t.Fatalf("arch replay:\n%s%s", stdout.String(), stderr.String())
+	}
+	v := readVerification(t, filepath.Join(out, replayReport))
+	if v.Replay == nil || v.Replay.Pinned+v.Replay.Contained != 40 || v.Replay.Contained == 0 || v.Replay.Clock != "2026-01-01T00:00:30Z" {
+		t.Fatalf("replay summary %+v", v.Replay)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/phoban01/generative-architecture/pkg/abstraction"
 	"github.com/phoban01/generative-architecture/pkg/adaptergen"
-	"github.com/phoban01/generative-architecture/pkg/conformance"
 	"github.com/phoban01/generative-architecture/pkg/effect"
 	"github.com/phoban01/generative-architecture/pkg/expr"
 	"github.com/phoban01/generative-architecture/pkg/goflow"
@@ -67,29 +65,20 @@ var reconcilerValues = map[string]expr.Expression{`map[string]string{"value": so
 // throughout (deletes are excluded) and the reconciler is the copy's only
 // writer. TestAdapterBoundaryEventsMatchModel checks the result against
 // the model's effect-labelled actions and the saved traces.
-func boundaryEvents(facts reconcileFacts) ([]adaptergen.BoundaryEvent, []string, error) {
+func boundaryEvents(facts reconcileFacts) ([]adaptergen.BoundaryEvent, error) {
 	library := summaries.Builtin()
 	var events []adaptergen.BoundaryEvent
-	var skipped []string
 	for _, id := range sortedStrings(facts.Calls) {
 		c := facts.Calls[id]
 		s, err := library.Lookup(c.Operation, c.Consistency)
 		if err != nil {
-			return nil, nil, fmt.Errorf("effect %s: %w", id, err)
+			return nil, fmt.Errorf("effect %s: %w", id, err)
 		}
 		for _, o := range s.Outcomes {
-			name := id + "_" + o.Name
-			switch o.Error {
-			case "":
-				events = append(events, adaptergen.BoundaryEvent{Name: name, Effect: id})
-			case summaries.ErrorTransient:
-				events = append(events, adaptergen.BoundaryEvent{Name: name, Effect: id, Error: true})
-			default:
-				skipped = append(skipped, name)
-			}
+			events = append(events, adaptergen.BoundaryEvent{Name: id + "_" + o.Name, Effect: id, Outcome: o.Name, Class: o.Error})
 		}
 	}
-	return events, skipped, nil
+	return events, nil
 }
 
 // clientCall is one controller-runtime client call of the reconciler.
@@ -454,7 +443,7 @@ func adapterGating() ([]byte, error) {
 	for id, c := range facts.Calls {
 		targets[id] = c.Key
 	}
-	events, _, err := boundaryEvents(facts)
+	events, err := boundaryEvents(facts)
 	if err != nil {
 		return nil, err
 	}
@@ -558,14 +547,13 @@ func TestAdapterExtractedProgram(t *testing.T) {
 }
 
 // Every boundary event is an action of the generated model labelled with
-// the same effect, and every effect-labelled action is a boundary event or
-// a left-out outcome that no saved trace takes.
+// the same effect, and every effect-labelled action is a boundary event.
 func TestAdapterBoundaryEventsMatchModel(t *testing.T) {
 	facts, err := extractAdapterFacts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, skipped, err := boundaryEvents(facts)
+	events, err := boundaryEvents(facts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,28 +571,7 @@ func TestAdapterBoundaryEventsMatchModel(t *testing.T) {
 	for _, e := range events {
 		covered[e.Name] = e.Effect
 	}
-	for _, name := range skipped {
-		covered[name] = labelled[name]
-	}
 	if !reflect.DeepEqual(covered, labelled) {
-		t.Fatalf("boundary events %v and left-out outcomes %v, model actions with effects %v", events, skipped, labelled)
-	}
-	if want := []string{"readSource_notFound", "readTarget_notFound", "writeTarget_conflict", "writeTarget_notFound"}; !reflect.DeepEqual(skipped, want) {
-		t.Fatalf("left-out outcomes %v, want %v", skipped, want)
-	}
-	paths, err := filepath.Glob(TraceGlob)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range paths {
-		trace, err := conformance.ReadITF(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, s := range trace.States {
-			if slices.Contains(skipped, s.Event) {
-				t.Fatalf("%s step %d takes left-out outcome %s", path, i, s.Event)
-			}
-		}
+		t.Fatalf("boundary events %v, model actions with effects %v", events, labelled)
 	}
 }

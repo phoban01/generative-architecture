@@ -162,29 +162,58 @@ func gatingBoundary(ctx context.Context, gate *effect.Gate, id, effectID string,
 `
 
 // BoundaryEvent names one outcome of an effect of a process: replaying the
-// event completes the controller's pending boundary for Effect, injecting a
-// transient error instead of executing the call when Error is set.
+// event completes the controller's pending boundary for Effect and requires
+// the call to classify as Outcome. Class is the outcome's error class from
+// the effect's summary: empty for success, notFound, alreadyExists,
+// conflict or transient. A transient outcome injects the error instead of
+// executing the call; every other class comes from the API's own answer.
 type BoundaryEvent struct {
-	Name   string
-	Effect string
-	Error  bool
+	Name    string
+	Effect  string
+	Outcome string
+	Class   string
+}
+
+// Error classes of an outcome, as the summaries name them.
+const (
+	classNotFound      = "notFound"
+	classAlreadyExists = "alreadyExists"
+	classConflict      = "conflict"
+	classTransient     = "transient"
+)
+
+// classChecks maps each error class to the apimachinery predicate that
+// recognizes it in a completed call's error.
+var classChecks = map[string]string{
+	classNotFound:      "apierrors.IsNotFound(err)",
+	classAlreadyExists: "apierrors.IsAlreadyExists(err)",
+	classConflict:      "apierrors.IsConflict(err)",
 }
 
 type boundaryCase struct {
-	Name      string
-	Effect    string
-	Step      int
-	Error     bool
+	Name    string
+	Effect  string
+	Outcome string
+	Inject  bool
+}
+
+// boundaryEffect is one effect of the process with its outcomes by class:
+// the success outcome, the classified error outcomes and the transient one
+// a completed call falls back to.
+type boundaryEffect struct {
+	ID        string
+	Success   string
+	Classes   []struct{ Check, Outcome string }
+	Transient string
 	Pinned    bool
 	Namespace string
 	Object    string
 }
 
-// effectSteps numbers the effects of p in breadth-first order from the
-// entry, following Next before Else: the position of each effect along the
-// process. An effect performed by two nodes has no single position and is
-// rejected.
-func effectSteps(p ir.Process) (map[string]int, error) {
+// processEffects lists the effects of p in the order their first node
+// appears, checking every effect node is reachable from the entry. An
+// effect may be performed by several nodes.
+func processEffects(p ir.Process) ([]string, error) {
 	nodes := map[string]ir.Node{}
 	for _, n := range p.Nodes {
 		nodes[n.ID] = n
@@ -193,109 +222,141 @@ func effectSteps(p ir.Process) (map[string]int, error) {
 	if entry == "" {
 		entry = p.Nodes[0].ID
 	}
-	steps := map[string]int{}
-	performed := map[string]string{}
-	for _, n := range p.Nodes {
-		if n.Kind != ir.NodeEffect {
-			continue
-		}
-		if other, ok := performed[n.Effect]; ok {
-			return nil, fmt.Errorf("process %s: effect %s is performed by nodes %s and %s", p.ID, n.Effect, other, n.ID)
-		}
-		performed[n.Effect] = n.ID
-	}
-	seen := map[string]bool{entry: true}
+	reached := map[string]bool{entry: true}
 	queue := []string{entry}
 	for len(queue) > 0 {
 		n := nodes[queue[0]]
 		queue = queue[1:]
-		if n.Kind == ir.NodeEffect {
-			steps[n.Effect] = len(steps) + 1
-		}
 		for _, next := range []string{n.Next, n.Else} {
-			if next != "" && !seen[next] {
-				seen[next] = true
+			if next != "" && !reached[next] {
+				reached[next] = true
 				queue = append(queue, next)
 			}
 		}
 	}
-	for effectID, id := range performed {
-		if _, ok := steps[effectID]; !ok {
-			return nil, fmt.Errorf("process %s: effect node %s is unreachable from the entry", p.ID, id)
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range p.Nodes {
+		if n.Kind != ir.NodeEffect {
+			continue
+		}
+		if !reached[n.ID] {
+			return nil, fmt.Errorf("process %s: effect node %s is unreachable from the entry", p.ID, n.ID)
+		}
+		if !seen[n.Effect] {
+			seen[n.Effect] = true
+			out = append(out, n.Effect)
 		}
 	}
-	return steps, nil
+	return out, nil
 }
 
-func boundaryCases(p ir.Process, events []BoundaryEvent, targets map[string]ir.ObjectRef) ([]boundaryCase, int, error) {
+func boundaryCases(p ir.Process, events []BoundaryEvent, targets map[string]ir.ObjectRef) ([]boundaryCase, []boundaryEffect, error) {
 	if _, err := gatedNodes(p); err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	steps, err := effectSteps(p)
+	ids, err := processEffects(p)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	if len(events) == 0 {
-		return nil, 0, fmt.Errorf("process %s: at least one boundary event is required", p.ID)
+		return nil, nil, fmt.Errorf("process %s: at least one boundary event is required", p.ID)
 	}
-	for effectID, key := range targets {
-		if _, ok := steps[effectID]; !ok {
-			return nil, 0, fmt.Errorf("process %s: target given for %s, which is not an effect of the process", p.ID, effectID)
+	effects := map[string]*boundaryEffect{}
+	var ordered []*boundaryEffect
+	for _, id := range ids {
+		e := &boundaryEffect{ID: id}
+		if key, ok := targets[id]; ok {
+			if key.Name == "" || key.Cluster != "" {
+				return nil, nil, fmt.Errorf("process %s: target of %s must name one object of the implicit cluster", p.ID, id)
+			}
+			e.Pinned, e.Namespace, e.Object = true, key.Namespace, key.Name
 		}
-		if key.Name == "" || key.Cluster != "" {
-			return nil, 0, fmt.Errorf("process %s: target of %s must name one object of the implicit cluster", p.ID, effectID)
+		effects[id] = e
+		ordered = append(ordered, e)
+	}
+	for id := range targets {
+		if _, ok := effects[id]; !ok {
+			return nil, nil, fmt.Errorf("process %s: target given for %s, which is not an effect of the process", p.ID, id)
 		}
 	}
 	names := map[string]bool{}
 	outcomes := map[string]bool{}
 	cases := make([]boundaryCase, 0, len(events))
-	for _, e := range events {
-		if e.Name == "" {
-			return nil, 0, fmt.Errorf("process %s: boundary event of %s has no name", p.ID, e.Effect)
+	for _, ev := range events {
+		if ev.Name == "" {
+			return nil, nil, fmt.Errorf("process %s: boundary event of %s has no name", p.ID, ev.Effect)
 		}
-		if names[e.Name] {
-			return nil, 0, fmt.Errorf("process %s: boundary event %s declared twice", p.ID, e.Name)
+		if names[ev.Name] {
+			return nil, nil, fmt.Errorf("process %s: boundary event %s declared twice", p.ID, ev.Name)
 		}
-		names[e.Name] = true
-		step, ok := steps[e.Effect]
+		names[ev.Name] = true
+		e, ok := effects[ev.Effect]
 		if !ok {
-			return nil, 0, fmt.Errorf("process %s: boundary event %s names %q, which is not an effect of the process", p.ID, e.Name, e.Effect)
+			return nil, nil, fmt.Errorf("process %s: boundary event %s names %q, which is not an effect of the process", p.ID, ev.Name, ev.Effect)
 		}
-		outcome := fmt.Sprintf("%s/%t", e.Effect, e.Error)
-		if outcomes[outcome] {
-			return nil, 0, fmt.Errorf("process %s: two boundary events complete %s with error=%t", p.ID, e.Effect, e.Error)
+		if ev.Outcome == "" {
+			return nil, nil, fmt.Errorf("process %s: boundary event %s names no outcome", p.ID, ev.Name)
 		}
-		outcomes[outcome] = true
-		key, pinned := targets[e.Effect]
-		cases = append(cases, boundaryCase{Name: e.Name, Effect: e.Effect, Step: step, Error: e.Error, Pinned: pinned, Namespace: key.Namespace, Object: key.Name})
+		// Several events may name one outcome, as the actions of an effect
+		// performed at several nodes do; one outcome per class suffices.
+		if !outcomes[ev.Effect+"/"+ev.Outcome] {
+			outcomes[ev.Effect+"/"+ev.Outcome] = true
+			switch ev.Class {
+			case "":
+				if e.Success != "" && e.Success != ev.Outcome {
+					return nil, nil, fmt.Errorf("process %s: effect %s has two success outcomes, %s and %s", p.ID, ev.Effect, e.Success, ev.Outcome)
+				}
+				e.Success = ev.Outcome
+			case classTransient:
+				if e.Transient != "" && e.Transient != ev.Outcome {
+					return nil, nil, fmt.Errorf("process %s: effect %s has two transient outcomes, %s and %s", p.ID, ev.Effect, e.Transient, ev.Outcome)
+				}
+				e.Transient = ev.Outcome
+			default:
+				check, ok := classChecks[ev.Class]
+				if !ok {
+					return nil, nil, fmt.Errorf("process %s: boundary event %s has error class %q; expected notFound, alreadyExists, conflict or transient", p.ID, ev.Name, ev.Class)
+				}
+				e.Classes = append(e.Classes, struct{ Check, Outcome string }{check, ev.Outcome})
+			}
+		}
+		cases = append(cases, boundaryCase{Name: ev.Name, Effect: ev.Effect, Outcome: ev.Outcome, Inject: ev.Class == classTransient})
 	}
-	for effectID := range steps {
-		if !outcomes[effectID+"/false"] {
-			return nil, 0, fmt.Errorf("process %s: no boundary event completes %s successfully", p.ID, effectID)
+	var out []boundaryEffect
+	for _, e := range ordered {
+		if e.Success == "" {
+			return nil, nil, fmt.Errorf("process %s: no boundary event completes %s successfully", p.ID, e.ID)
 		}
+		out = append(out, *e)
 	}
-	return cases, len(steps), nil
+	return cases, out, nil
 }
 
 // GenerateBoundaryGating emits a file of package pkg defining
 //
 //	func ApplyBoundary(ctx context.Context, gate *effect.Gate, event string) (Boundary, bool, error)
+//	func BoundaryOutcomes() map[string]BoundaryOutcome
+//	func CheckBoundary(b *effect.Boundary) error
+//	func CompleteBoundary(ctx context.Context, b *effect.Boundary, inject bool) (Boundary, error)
 //
-// for the process p. Each event completes the controller's next effect
-// boundary, which must be the event's effect and, when targets names an
-// object for that effect, address that object. A success event executes the
-// call and requires it to succeed; an error event injects a transient error.
-// The returned Boundary carries the completed result and the effect's
-// position along the process (1 for the first effect reached from the entry;
-// BoundarySteps is the number of effects), so the caller can follow the
-// process without a copy of it. The bool reports whether event named a
-// boundary, so callers can route other events elsewhere. Every effect of p
-// needs a success event; error events are optional.
+// for the process p. ApplyBoundary replays one event: it completes the
+// controller's next effect boundary, which must be the event's effect and,
+// when targets names an object for that effect, address that object, and
+// requires the call to classify as the event's outcome; a transient
+// outcome injects the error instead of executing the call. The bool
+// reports whether event named a boundary, so callers can route other
+// events elsewhere. The other three serve a contained replay (ADR-0016),
+// which takes boundaries from the gate as the controller reaches them:
+// CheckBoundary requires a boundary to be a known effect on its declared
+// object, CompleteBoundary completes it and names the outcome the result
+// classifies as, and BoundaryOutcomes lists the events by name. Every
+// effect of p needs a success event; error events are optional.
 func GenerateBoundaryGating(pkg string, p ir.Process, events []BoundaryEvent, targets map[string]ir.ObjectRef) ([]byte, error) {
 	if err := validPackage(pkg); err != nil {
 		return nil, err
 	}
-	cases, steps, err := boundaryCases(p, events, targets)
+	cases, effects, err := boundaryCases(p, events, targets)
 	if err != nil {
 		return nil, err
 	}
@@ -303,9 +364,9 @@ func GenerateBoundaryGating(pkg string, p ir.Process, events []BoundaryEvent, ta
 		Header  string
 		Package string
 		ID      string
-		Steps   int
 		Cases   []boundaryCase
-	}{Header, pkg, p.ID, steps, cases})
+		Effects []boundaryEffect
+	}{Header, pkg, p.ID, cases, effects})
 }
 
 const boundaryGatingTemplate = `{{.Header}}
@@ -318,64 +379,140 @@ import (
 	"fmt"
 
 	"github.com/phoban01/generative-architecture/pkg/effect"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
-
-// BoundarySteps is the number of effects of process {{.ID}}.
-const BoundarySteps = {{.Steps}}
 
 // Boundary is one completed effect boundary of process {{.ID}}.
 type Boundary struct {
-	// Effect is the effect the controller reached.
-	Effect string
-	// Step is the effect's position along the process, from 1.
-	Step int64
+	// Effect is the effect the controller reached; Outcome the outcome
+	// its result classifies as.
+	Effect  string
+	Outcome string
 	// Result is the completed call; Result.Err is set exactly when the
-	// event injected an error.
+	// call failed or an error was injected.
 	Result effect.Result
+}
+
+// BoundaryOutcome is one outcome of an effect of process {{.ID}} by the
+// event that names it. Inject is set for a transient outcome, which the
+// replay injects instead of executing the call.
+type BoundaryOutcome struct {
+	Event   string
+	Effect  string
+	Outcome string
+	Inject  bool
+}
+
+// boundaryOutcomes lists the boundary events of process {{.ID}}.
+var boundaryOutcomes = map[string]BoundaryOutcome{
+{{- range .Cases}}
+	{{q .Name}}: {Event: {{q .Name}}, Effect: {{q .Effect}}, Outcome: {{q .Outcome}}, Inject: {{.Inject}}},
+{{- end}}
+}
+
+// BoundaryOutcomes returns the boundary events of process {{.ID}} by name.
+func BoundaryOutcomes() map[string]BoundaryOutcome {
+	out := make(map[string]BoundaryOutcome, len(boundaryOutcomes))
+	for name, o := range boundaryOutcomes {
+		out[name] = o
+	}
+	return out
 }
 
 // ApplyBoundary completes the effect boundary of process {{.ID}} that event
 // names. It returns false when event names no boundary.
 func ApplyBoundary(ctx context.Context, gate *effect.Gate, event string) (Boundary, bool, error) {
-	switch event {
-{{- range .Cases}}
-	case {{q .Name}}:
-		b, err := gatingComplete(ctx, gate, {{q .Effect}}, {{.Step}}, {{if .Pinned}}&effect.Key{Namespace: {{q .Namespace}}, Name: {{q .Object}}}{{else}}nil{{end}}, {{.Error}})
-		return b, true, err
-{{- end}}
+	o, ok := boundaryOutcomes[event]
+	if !ok {
+		return Boundary{}, false, nil
 	}
-	return Boundary{}, false, nil
+	b, err := gate.Next(ctx)
+	if err != nil {
+		return Boundary{}, true, err
+	}
+	if b.Call.Descriptor.ID != o.Effect {
+		return Boundary{}, true, fmt.Errorf("expected effect %s, got %s", o.Effect, b.Call.Descriptor.ID)
+	}
+	if err := CheckBoundary(b); err != nil {
+		return Boundary{}, true, err
+	}
+	done, err := CompleteBoundary(ctx, b, o.Inject)
+	if err != nil {
+		return Boundary{}, true, err
+	}
+	if done.Outcome != o.Outcome {
+		return Boundary{}, true, fmt.Errorf("effect %s: unexpected API outcome %s (%v); the event expects %s", o.Effect, done.Outcome, done.Result.Err, o.Outcome)
+	}
+	return done, true, nil
 }
 
 // gatingInjected is the transient error an error event injects.
 var gatingInjected = errors.New("injected transient error")
 
-// gatingComplete waits for the controller's next effect boundary, requires
-// it to be effectID on the expected object, completes it (injecting an error
-// when fail is set) and checks the outcome. A mismatched boundary is left
-// pending for the caller to release by cancelling the invocation context.
-func gatingComplete(ctx context.Context, gate *effect.Gate, effectID string, step int64, key *effect.Key, fail bool) (Boundary, error) {
-	b, err := gate.Next(ctx)
-	if err != nil {
-		return Boundary{}, err
+// boundaryTargets names the object each pinned effect addresses.
+var boundaryTargets = map[string]effect.Key{
+{{- range .Effects}}{{if .Pinned}}
+	{{q .ID}}: {Namespace: {{q .Namespace}}, Name: {{q .Object}}},
+{{- end}}{{end}}
+}
+
+// CheckBoundary requires a pending boundary to be an effect of process
+// {{.ID}} and, when the effect addresses one declared object, to address
+// it. A mismatched boundary is left pending for the caller to release by
+// cancelling the invocation context.
+func CheckBoundary(b *effect.Boundary) error {
+	id := b.Call.Descriptor.ID
+	known := false
+	for _, o := range boundaryOutcomes {
+		if o.Effect == id {
+			known = true
+			break
+		}
 	}
-	if b.Call.Descriptor.ID != effectID {
-		return Boundary{}, fmt.Errorf("expected effect %s, got %s", effectID, b.Call.Descriptor.ID)
+	if !known {
+		return fmt.Errorf("effect %s is not an effect of process {{.ID}}", id)
 	}
-	if key != nil && b.Call.Key != *key {
-		return Boundary{}, fmt.Errorf("effect %s: unexpected object key %+v", effectID, b.Call.Key)
+	if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
+		return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
 	}
+	return nil
+}
+
+// CompleteBoundary completes a pending boundary, injecting a transient
+// error instead of executing the call when inject is set, and names the
+// outcome the result classifies as.
+func CompleteBoundary(ctx context.Context, b *effect.Boundary, inject bool) (Boundary, error) {
 	var injected error
-	if fail {
+	if inject {
 		injected = gatingInjected
 	}
 	result, err := b.Complete(ctx, injected)
 	if err != nil {
 		return Boundary{}, err
 	}
-	if (result.Err != nil) != fail {
-		return Boundary{}, fmt.Errorf("effect %s: unexpected API outcome: %v", effectID, result.Err)
+	id := b.Call.Descriptor.ID
+	return Boundary{Effect: id, Outcome: boundaryOutcome(id, result.Err), Result: result}, nil
+}
+
+// boundaryOutcome classifies the error of a completed call of an effect by
+// the outcomes of the effect's summary: the success outcome for no error,
+// a classified outcome for the API errors the summary names, and the
+// transient outcome for every other error.
+func boundaryOutcome(effectID string, err error) string {
+	switch effectID {
+{{- range .Effects}}
+	case {{q .ID}}:
+		switch {
+		case err == nil:
+			return {{q .Success}}
+{{- range .Classes}}
+		case {{.Check}}:
+			return {{q .Outcome}}
+{{- end}}
+		}
+		return {{q .Transient}}
+{{- end}}
 	}
-	return Boundary{Effect: effectID, Step: step, Result: result}, nil
+	return ""
 }
 `

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phoban01/generative-architecture/pkg/ir"
 )
@@ -33,6 +34,16 @@ type ReplayObject struct {
 	Listed bool
 }
 
+// ReplayIndex registers a field index on the replay's client: a List of
+// Resource with a field selector on Field returns the objects whose
+// controller owner reference names the selected name and has kind
+// OwnerKind, as the list summary assumes (pkg/summaries/data/README.md).
+type ReplayIndex struct {
+	Resource  ir.GVK
+	Field     string
+	OwnerKind string
+}
+
 // ReplayValue is the initial value of one field: a Go literal of Type
 // (string, bool or int), rendered as the Go expression Literal.
 type ReplayValue struct {
@@ -51,6 +62,9 @@ const (
 	ReplayReader = "reader"
 	// ReplayKey is a client.ObjectKey that addresses an abstraction object.
 	ReplayKey = "key"
+	// ReplayClock is a clock interface (Now() time.Time) the replay fills
+	// with a fixed instant, ReplayMain.Clock (ADR-0016).
+	ReplayClock = "clock"
 	// ReplayScheme is the *runtime.Scheme of the replay.
 	ReplayScheme = "scheme"
 )
@@ -70,6 +84,7 @@ type ReplayField struct {
 type ReplayMain struct {
 	Types      []ReplayType
 	Objects    []ReplayObject
+	Indexes    []ReplayIndex
 	Reconciler struct {
 		Import string
 		Name   string
@@ -84,6 +99,16 @@ type ReplayMain struct {
 	// kind, fifo or priority (the default when empty).
 	RetryTicks int
 	Queue      string
+	// Contained selects a contained replay (ADR-0016): the trace schedules
+	// the environment and the controller takes its own path, which the
+	// model must admit. Begin is the event that starts an invocation and
+	// Finish lists the finish events, one per result of the controller.
+	Contained bool
+	Begin     string
+	Finish    []string
+	// Clock is the instant a ReplayClock field reads; required when the
+	// reconciler has one.
+	Clock time.Time
 }
 
 type replayImport struct{ Alias, Path string }
@@ -103,8 +128,9 @@ type replayField struct {
 
 type replayData struct {
 	Imports    []replayImport
-	Types      []struct{ GV, Expr string }
+	Types      []struct{ GV, Expr, Object string }
 	Objects    []replayObject
+	Indexes    []struct{ Type, Field, OwnerKind string }
 	Cache      bool
 	Reconciler string
 	Fields     []replayField
@@ -112,6 +138,13 @@ type replayData struct {
 	Key        ir.ObjectRef
 	RetryTicks int
 	Queue      string
+	Contained  bool
+	Begin      string
+	Finish     []string
+	HasClock   bool
+	ClockSec   int64
+	ClockNsec  int64
+	ClockText  string
 }
 
 // GenerateReplayMain emits a main package that replays traces through the
@@ -152,7 +185,13 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 	if r.Queue != "" && r.Queue != "fifo" && r.Queue != "priority" {
 		return nil, fmt.Errorf("replay: queue %q must be fifo or priority", r.Queue)
 	}
-	d := replayData{Reconciler: alias(r.Reconciler.Import) + "." + r.Reconciler.Name, Actor: r.Actor, Key: r.Key, RetryTicks: r.RetryTicks, Queue: r.Queue}
+	if r.Contained && (r.Begin == "" || len(r.Finish) == 0) {
+		return nil, fmt.Errorf("replay: a contained replay needs the begin event and the finish events")
+	}
+	d := replayData{Reconciler: alias(r.Reconciler.Import) + "." + r.Reconciler.Name, Actor: r.Actor, Key: r.Key, RetryTicks: r.RetryTicks, Queue: r.Queue, Contained: r.Contained, Begin: r.Begin, Finish: r.Finish}
+	if !r.Clock.IsZero() {
+		d.HasClock, d.ClockSec, d.ClockNsec, d.ClockText = true, r.Clock.Unix(), int64(r.Clock.Nanosecond()), r.Clock.UTC().Format(time.RFC3339Nano)
+	}
 	seen := map[ir.GVK]bool{}
 	for _, t := range r.Types {
 		if t.Import == "" || t.Name == "" || t.Resource.Version == "" || t.Resource.Kind == "" {
@@ -162,12 +201,26 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			return nil, fmt.Errorf("replay: resource %s is registered twice", t.Resource)
 		}
 		seen[t.Resource] = true
-		d.Types = append(d.Types, struct{ GV, Expr string }{
+		d.Types = append(d.Types, struct{ GV, Expr, Object string }{
 			GV: fmt.Sprintf("schema.GroupVersion{Group: %s, Version: %s}", strconv.Quote(t.Resource.Group), strconv.Quote(t.Resource.Version)),
 			// The list type is registered with the kind, so a List of the
 			// kind resolves through the scheme (ADR-0011).
-			Expr: "&" + alias(t.Import) + "." + t.Name + "{}, &" + alias(t.Import) + "." + t.Name + "List{}",
+			Expr:   "&" + alias(t.Import) + "." + t.Name + "{}, &" + alias(t.Import) + "." + t.Name + "List{}",
+			Object: "&" + alias(t.Import) + "." + t.Name + "{}",
 		})
+	}
+	typeOf := map[ir.GVK]string{}
+	for _, t := range r.Types {
+		typeOf[t.Resource] = alias(t.Import) + "." + t.Name
+	}
+	for _, x := range r.Indexes {
+		if x.Field == "" || x.OwnerKind == "" {
+			return nil, fmt.Errorf("replay: index on %s needs a field and an owner kind", x.Resource)
+		}
+		if !seen[x.Resource] {
+			return nil, fmt.Errorf("replay: index on %s, which is not a registered type", x.Resource)
+		}
+		d.Indexes = append(d.Indexes, struct{ Type, Field, OwnerKind string }{typeOf[x.Resource], x.Field, x.OwnerKind})
 	}
 	for i, o := range r.Objects {
 		if !seen[o.Resource] {
@@ -182,9 +235,20 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 				return nil, fmt.Errorf("replay: object %s/%s: a field needs a path and a literal", o.Namespace, o.Name)
 			}
 			switch f.Type {
-			case "string", "bool", "int":
+			case "string":
+				// An empty string is the projection of an absent field too, and
+				// a typed field such as a time rejects it; leave it unset.
+				if f.Literal == `""` {
+					continue
+				}
+			case "bool", "int":
+			case "list(string)":
+				if f.Literal != "[]" {
+					return nil, fmt.Errorf("replay: object %s/%s: list field %s starts as %s; a fixture list starts empty ([])", o.Namespace, o.Name, strings.Join(f.Path, "."), f.Literal)
+				}
+				continue
 			default:
-				return nil, fmt.Errorf("replay: object %s/%s: field %s has type %q; string, bool or int expected", o.Namespace, o.Name, strings.Join(f.Path, "."), f.Type)
+				return nil, fmt.Errorf("replay: object %s/%s: field %s has type %q; string, bool, int or list(string) expected", o.Namespace, o.Name, strings.Join(f.Path, "."), f.Type)
 			}
 			fields = append(fields, f)
 		}
@@ -209,8 +273,13 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			value = fmt.Sprintf("client.ObjectKey{Namespace: %s, Name: %s}", strconv.Quote(f.Key.Namespace), strconv.Quote(f.Key.Name))
 		case ReplayScheme:
 			value = "scheme"
+		case ReplayClock:
+			if r.Clock.IsZero() {
+				return nil, fmt.Errorf("replay: clock field %s needs the instant the clock reads", f.Name)
+			}
+			value = fmt.Sprintf("fixedClock{t: time.Unix(%d, %d).UTC()}", r.Clock.Unix(), r.Clock.Nanosecond())
 		default:
-			return nil, fmt.Errorf("replay: field %s has kind %q; client, reader, key or scheme expected", f.Name, f.Kind)
+			return nil, fmt.Errorf("replay: field %s has kind %q; client, reader, key, scheme or clock expected", f.Name, f.Kind)
 		}
 		d.Fields = append(d.Fields, replayField{Name: f.Name, Value: value})
 	}
@@ -267,6 +336,16 @@ type replayResult struct {
 	// trace at the failing step of a conformance failure.
 	Property string   ` + "`" + `json:"property,omitempty"` + "`" + `
 	Diverged []string ` + "`" + `json:"diverged,omitempty"` + "`" + `
+	// Pinned, Divergence, Exhausted and Free describe a contained replay
+	// (ADR-0016): whether the controller took the path the trace fixed,
+	// the step it left it at, the step the schedule stopped applying at
+	// and the choice locals the run did not pin. Clock is the instant the
+	// adapter's clock read.
+	Pinned     bool     ` + "`" + `json:"pinned,omitempty"` + "`" + `
+	Divergence int      ` + "`" + `json:"divergence,omitempty"` + "`" + `
+	Exhausted  int      ` + "`" + `json:"exhausted,omitempty"` + "`" + `
+	Free       []string ` + "`" + `json:"free,omitempty"` + "`" + `
+	Clock      string   ` + "`" + `json:"clock,omitempty"` + "`" + `
 }
 
 func main() {
@@ -295,6 +374,10 @@ func main() {
 			report, diverged, property, err := replayTrace(m, trace, *timeout)
 			r.Diverged, r.Property = diverged, property
 			r.Steps, r.Coverage = report.Steps, report.Coverage
+			r.Pinned, r.Divergence, r.Exhausted, r.Free = report.Pinned, report.Divergence, report.Exhausted, report.Free
+{{- if .HasClock}}
+			r.Clock = {{q .ClockText}}
+{{- end}}
 			if f, ok := conformance.AsFailure(err); ok {
 				r.Category, r.Step, r.Event, r.Message = string(f.Category), f.Step, f.Event, f.Error()
 			} else if err != nil {
@@ -315,14 +398,19 @@ func fail(err error) {
 // replayTrace replays one trace through a fresh implementation. On a
 // conformance failure it lists the observed variables that diverged at the
 // failing step; on a safety failure it names the violated property.
-func replayTrace(m *model.Compiled, trace conformance.Trace, timeout time.Duration) (conformance.Report, []string, string, error) {
+func replayTrace(m *model.Compiled, trace conformance.Trace, timeout time.Duration) (conformance.Contained, []string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	a, err := newAdapter(ctx, m)
 	if err != nil {
-		return conformance.Report{}, nil, "", err
+		return conformance.Contained{}, nil, "", err
 	}
-	report, err := conformance.ReplayObserved(ctx, m, trace, a, a.observed)
+{{- if .Contained}}
+	report, err := conformance.ReplayContained(ctx, m, trace, a, a.observed, replaySchedule())
+{{- else}}
+	observed, err := conformance.ReplayObserved(ctx, m, trace, a, a.observed)
+	report := conformance.Contained{Report: observed, Pinned: err == nil}
+{{- end}}
 	var diverged []string
 	property := ""
 	if f, ok := conformance.AsFailure(err); ok {
@@ -357,6 +445,7 @@ type adapter struct {
 	gate     *effect.Gate
 	cancel   context.CancelFunc
 	observed []string
+	done     chan invocationEnd
 }
 
 func newScheme() (*runtime.Scheme, error) {
@@ -378,7 +467,7 @@ func fixtures() ([]client.Object, []client.Object, error) {
 		obj.SetGroupVersionKind({{gvk .Resource}})
 		obj.SetNamespace({{q .Namespace}})
 		obj.SetName({{q .Name}})
-{{range .Fields}}		if err := unstructured.SetNestedField(obj.Object, {{.Literal}}, {{path .Path}}); err != nil {
+{{range .Fields}}		if err := unstructured.SetNestedField(obj.Object, {{if eq .Type "int"}}int64({{.Literal}}){{else}}{{.Literal}}{{end}}, {{path .Path}}); err != nil {
 			return nil, nil, err
 		}
 {{end}}		api = append(api, obj)
@@ -400,7 +489,10 @@ func newAdapter(ctx context.Context, m *model.Compiled) (*adapter, error) {
 		return nil, err
 	}
 	_ = cached
-	a := &adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(), gate: effect.NewGate(), cancel: cancel}
+	// Every registered kind has a status subresource, as on an API server
+	// with the kinds the abstraction describes: a status update leaves the
+	// spec alone, and an update leaves the status alone.
+	a := &adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(subresources()...){{range .Indexes}}.WithIndex(&{{.Type}}{}, {{q .Field}}, indexOwner({{q .OwnerKind}})){{end}}.Build(), gate: effect.NewGate(), cancel: cancel}
 {{if .Cache}}	a.cache = fake.NewClientBuilder().WithScheme(scheme).WithObjects(cached...).Build()
 	cache := a.cache
 {{end}}	api := a.api
@@ -433,6 +525,102 @@ func newAdapter(ctx context.Context, m *model.Compiled) (*adapter, error) {
 }
 
 func (a *adapter) Close() error { a.cancel(); return a.worker.Close() }
+
+// subresources lists one object of every registered kind for the status
+// subresource of the client.
+func subresources() []client.Object {
+	return []client.Object{
+{{range .Types}}		{{.Object}},
+{{end}}	}
+}
+
+// indexOwner is the field index of a List with a field selector on the
+// request name: an object is indexed under the name of its controller
+// owner reference when the owner has the given kind.
+func indexOwner(kind string) client.IndexerFunc {
+	return func(o client.Object) []string {
+		if owner := metav1.GetControllerOf(o); owner != nil && owner.Kind == kind {
+			return []string{owner.Name}
+		}
+		return nil
+	}
+}
+
+// invocationEnd is the result of an invocation the adapter waited for.
+type invocationEnd struct {
+	outcome string
+	err     error
+}
+
+// Begin starts an invocation and waits for its result in the background,
+// so Next can report the controller's return as well as its effects.
+func (a *adapter) Begin(ctx context.Context) error {
+	if err := a.worker.StartOne(); err != nil {
+		return err
+	}
+	a.done = make(chan invocationEnd, 1)
+	go func() {
+		err := a.worker.Wait()
+		a.done <- invocationEnd{outcome: a.worker.Outcome(), err: err}
+	}()
+	return nil
+}
+
+// Next waits for the controller's next effect boundary or its return. A
+// boundary that is no effect of the process, or addresses the wrong
+// object, is a conformance failure.
+func (a *adapter) Next(ctx context.Context) (conformance.Pending, string, error) {
+	select {
+	case b := <-a.gate.Boundaries():
+		if err := CheckBoundary(b); err != nil {
+			return nil, "", &conformance.Failure{Category: conformance.CategoryConformance, Err: err}
+		}
+		return pendingBoundary{b}, "", nil
+	case end := <-a.done:
+		if end.err != nil {
+			return nil, "", end.err
+		}
+		event, ok := RuntimeFinish(end.outcome)
+		if !ok {
+			return nil, "", fmt.Errorf("the controller returned %s, which no finish event of the model names", end.outcome)
+		}
+		return nil, event, nil
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+}
+
+// pendingBoundary is an effect boundary the controller waits at.
+type pendingBoundary struct{ b *effect.Boundary }
+
+func (p pendingBoundary) Effect() string { return p.b.Call.Descriptor.ID }
+
+// Complete executes the call, or injects a transient error, and names the
+// outcome the result classifies as.
+func (p pendingBoundary) Complete(ctx context.Context, inject bool) (string, error) {
+	done, err := CompleteBoundary(ctx, p.b, inject)
+	if err != nil {
+		return "", err
+	}
+	return done.Outcome, nil
+}
+{{if .Contained}}
+// replaySchedule classifies the model's actions for the contained replay.
+func replaySchedule() conformance.Schedule {
+	s := conformance.Schedule{Begin: {{q .Begin}}, Finish: []string{ {{- range $i, $f := .Finish}}{{if $i}}, {{end}}{{q $f}}{{end -}} }, Effects: map[string]conformance.EffectEvent{}}
+	for name, o := range BoundaryOutcomes() {
+		s.Effects[name] = conformance.EffectEvent{Effect: o.Effect, Outcome: o.Outcome, Error: o.Inject}
+	}
+	return s
+}
+{{end}}
+{{- if .HasClock}}
+// fixedClock is the controller's clock: every reading is the declared
+// instant, so time-dependent decisions are the same on every run.
+type fixedClock struct{ t time.Time }
+
+func (c fixedClock) Now() time.Time { return c.t }
+{{end}}
 
 // Apply routes event to the generated environment, boundary gating or
 // runtime routing. The controller takes its own steps between effect

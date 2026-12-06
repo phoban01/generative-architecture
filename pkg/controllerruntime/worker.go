@@ -38,6 +38,9 @@ type Worker struct {
 	// priority of the running invocation.
 	priority, taken int64
 	deleted         bool
+	// result and err are the last finished invocation's result.
+	result reconcile.Result
+	err    error
 }
 
 // NewWorker starts a FIFO worker without startup or deletion.
@@ -167,6 +170,7 @@ func (w *Worker) Wait() error {
 		return err
 	}
 	w.invocation = nil
+	w.result, w.err = result, rerr
 	if w.priorityQueue() && (result.Requeue || result.RequeueAfter > 0 || (rerr != nil && w.Retries() > retries)) {
 		w.merge(present, w.taken)
 	}
@@ -182,3 +186,21 @@ func (w *Worker) Fire() error {
 	return nil
 }
 func (w *Worker) Close() error { return w.group.Close() }
+
+// Outcome names the result of the last finished invocation in the group
+// model's vocabulary: success, error, requeue, after or errorAfter, as the
+// finish events of BuildGroupModel are named. An error with a delay is
+// errorAfter; controller-runtime itself ignores the delay of an error.
+func (w *Worker) Outcome() string {
+	switch {
+	case w.err != nil && w.result.RequeueAfter > 0:
+		return "errorAfter"
+	case w.err != nil:
+		return "error"
+	case w.result.Requeue: //nolint:staticcheck // the model distinguishes a bare requeue
+		return "requeue"
+	case w.result.RequeueAfter > 0:
+		return "after"
+	}
+	return "success"
+}

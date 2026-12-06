@@ -282,8 +282,15 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 	guide := absPath(t, upstreamGuide)
 	src := absPath(t, cronJobDir)
 	dir := t.TempDir()
-	for _, name := range []string{"go.mod", "go.sum", "upstream.sha256", "LICENSE", "PROJECT", "api", "internal", "config", "catalog"} {
+	for _, name := range []string{"go.mod", "go.sum", "upstream.sha256", "LICENSE", "PROJECT", "api", "internal", "config", "catalog", "hack"} {
 		copyTree(t, filepath.Join(src, name), filepath.Join(dir, name))
+	}
+	// The pinned copy replaces the library with this checkout by a relative
+	// path; the copy needs the absolute one.
+	edit := exec.Command("go", "mod", "edit", "-replace=github.com/phoban01/generative-architecture="+filepath.Dir(filepath.Dir(filepath.Dir(src))))
+	edit.Dir = dir
+	if out, err := edit.CombinedOutput(); err != nil {
+		t.Fatalf("go mod edit: %v\n%s", err, out)
 	}
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
@@ -366,8 +373,8 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 
 	// Section 6 with the committed project and abstraction: the controller
 	// extracts and generates in strict mode, the model checks where Quint
-	// is installed, renders where LikeC4 is, and replay stays out for want
-	// of an adapter (ADR-0012, ADR-0013).
+	// is installed, renders where LikeC4 is, and the controller replays with
+	// the clock fixed, taking its own path through the choices (ADR-0016).
 	for _, name := range []string{projectFile, "abstraction.yaml"} {
 		copyTree(t, filepath.Join(src, name), filepath.Join(dir, name))
 	}
@@ -386,11 +393,10 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 		t.Fatalf("the report with the committed project differs from the committed one:\n%s", got)
 	}
 	stdout, stderr, err := w.arch("arch --strict generate")
-	const noAdapter = "no replay adapter: a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)"
-	if err != nil || !strings.Contains(stdout+stderr, noAdapter) {
+	if err != nil || strings.Contains(stdout+stderr, "no replay adapter") {
 		t.Fatalf("arch --strict generate: %v\n%s%s", err, stdout, stderr)
 	}
-	for _, name := range []string{irFile, specFile, "Model.qnt", "process.yaml"} {
+	for _, name := range []string{irFile, specFile, "Model.qnt", "process.yaml", filepath.Join(adapterDir, "main_generated.go")} {
 		if _, err := os.Stat(filepath.Join(generatedDir, name)); err != nil {
 			t.Fatalf("arch generate wrote no %s: %v", name, err)
 		}
@@ -413,12 +419,13 @@ func TestUpstreamProjectGuideWalk(t *testing.T) {
 			t.Fatalf("arch render: %v\n%s%s", err, stdout, stderr)
 		}
 	}
+	w.skip("go get github.com/phoban01/generative-architecture@v0.1.0", "needs the network; the copy replaces the library with the checkout")
 	if !checked {
-		w.skip("arch replay", "no traces without arch check")
+		w.skip("arch --strict replay", "no traces without arch check")
 	} else {
-		stdout, stderr, _ = w.arch("arch replay")
-		if !strings.Contains(stdout, "replay incomplete (inventory mode): 40 traces, 2400 transitions, 1 findings, 1 unsupported") {
-			t.Fatalf("arch replay:\n%s%s", stdout, stderr)
+		stdout, stderr, err = w.arch("arch --strict replay")
+		if err != nil || !strings.Contains(stdout, "replay passed (strict mode): 40 traces, 2400 transitions, 0 findings") {
+			t.Fatalf("arch --strict replay: %v\n%s%s", err, stdout, stderr)
 		}
 	}
 

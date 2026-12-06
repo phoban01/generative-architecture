@@ -125,3 +125,9 @@ func (b *Boundary) Complete(ctx context.Context, injected error) (Result, error)
 		return Result{}, ctx.Err()
 	}
 }
+
+// Boundaries is the channel Hook sends each pending boundary on, for a
+// caller that selects between the next boundary and another event, such as
+// the invocation's return. Receive from it as Next does; a boundary taken
+// from it is completed with Complete.
+func (g *Gate) Boundaries() <-chan *Boundary { return g.calls }

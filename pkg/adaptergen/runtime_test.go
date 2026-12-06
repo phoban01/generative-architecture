@@ -39,6 +39,7 @@ func TestGenerateRuntime(t *testing.T) {
 	for _, want := range []string{
 		`case "begin":` + "\n\t\treturn true, worker.StartOne()",
 		`case "finishError":` + "\n\t\treturn true, worker.Wait()",
+		`case "error":` + "\n\t\treturn \"finishError\", true",
 		`case "enqueue":` + "\n\t\tworker.Enqueue()\n\t\treturn true, nil",
 		`now, due := worker.Clock()`,
 		`"ready":      worker.Ready(),`,

@@ -74,20 +74,26 @@ type runtimeRead struct {
 // each routed event to a worker call and each projected variable to a
 // worker read. The single-key Worker facade drives one controller with one
 // key on a FIFO or a priority queue, with or without startup and deletion.
-func runtimeTable(m cr.GroupModel, b RuntimeBinding) ([]runtimeCase, []runtimeRead, error) {
+// runtimeFinish maps a finish outcome of the group model to its event.
+type runtimeFinish struct {
+	Outcome string
+	Event   string
+}
+
+func runtimeTable(m cr.GroupModel, b RuntimeBinding) ([]runtimeCase, []runtimeRead, []runtimeFinish, error) {
 	if len(m.Profile.Controllers) != 1 {
-		return nil, nil, fmt.Errorf("runtime %s: the worker drives one controller, got %d", m.Profile.Name, len(m.Profile.Controllers))
+		return nil, nil, nil, fmt.Errorf("runtime %s: the worker drives one controller, got %d", m.Profile.Name, len(m.Profile.Controllers))
 	}
 	c := m.Profile.Controllers[0]
 	if len(c.Keys) != 1 {
-		return nil, nil, fmt.Errorf("runtime %s: the worker drives one key, got %d", m.Profile.Name, len(c.Keys))
+		return nil, nil, nil, fmt.Errorf("runtime %s: the worker drives one key, got %d", m.Profile.Name, len(c.Keys))
 	}
 	queue, err := m.Profile.QueueOf(c)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(b.Events) == 0 {
-		return nil, nil, fmt.Errorf("runtime %s: at least one routed event is required", m.Profile.Name)
+		return nil, nil, nil, fmt.Errorf("runtime %s: at least one routed event is required", m.Profile.Name)
 	}
 	actions := make([]string, 0, len(b.Events))
 	for a := range b.Events {
@@ -96,23 +102,28 @@ func runtimeTable(m cr.GroupModel, b RuntimeBinding) ([]runtimeCase, []runtimeRe
 	sort.Strings(actions)
 	events := map[string]bool{}
 	var cases []runtimeCase
+	var finishes []runtimeFinish
 	for _, a := range actions {
 		name := b.Events[a]
 		e, ok := m.Events[a]
 		if !ok {
-			return nil, nil, fmt.Errorf("runtime %s: %s is not an action of the group model", m.Profile.Name, a)
+			return nil, nil, nil, fmt.Errorf("runtime %s: %s is not an action of the group model", m.Profile.Name, a)
 		}
 		if name == "" || events[name] {
-			return nil, nil, fmt.Errorf("runtime %s: action %s needs a distinct event name, got %q", m.Profile.Name, a, name)
+			return nil, nil, nil, fmt.Errorf("runtime %s: action %s needs a distinct event name, got %q", m.Profile.Name, a, name)
 		}
 		events[name] = true
 		call, ok := workerCalls[e.Kind]
 		if !ok {
-			return nil, nil, fmt.Errorf("runtime %s: action %s is a %s event, which the worker does not drive", m.Profile.Name, a, e.Kind)
+			return nil, nil, nil, fmt.Errorf("runtime %s: action %s is a %s event, which the worker does not drive", m.Profile.Name, a, e.Kind)
 		}
 		cases = append(cases, runtimeCase{Event: name, Call: call.call, Failing: call.failing})
+		if e.Kind == "finish" {
+			finishes = append(finishes, runtimeFinish{Outcome: e.Outcome, Event: name})
+		}
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].Event < cases[j].Event })
+	sort.Slice(finishes, func(i, j int) bool { return finishes[i].Outcome < finishes[j].Outcome })
 	reads := map[string]string{"now": "now", c.Name + "_synced": "worker.Synced()"}
 	prefix := c.Name + "_" + c.Keys[0].ID + "_"
 	for suffix, read := range workerReads[queue] {
@@ -122,20 +133,20 @@ func runtimeTable(m cr.GroupModel, b RuntimeBinding) ([]runtimeCase, []runtimeRe
 	var out []runtimeRead
 	for v, name := range b.Variables {
 		if _, ok := m.Spec.State[v]; !ok {
-			return nil, nil, fmt.Errorf("runtime %s: %s is not a state variable of the group model", m.Profile.Name, v)
+			return nil, nil, nil, fmt.Errorf("runtime %s: %s is not a state variable of the group model", m.Profile.Name, v)
 		}
 		read, ok := reads[v]
 		if !ok {
-			return nil, nil, fmt.Errorf("runtime %s: the worker does not observe %s", m.Profile.Name, v)
+			return nil, nil, nil, fmt.Errorf("runtime %s: the worker does not observe %s", m.Profile.Name, v)
 		}
 		if name == "" || names[name] {
-			return nil, nil, fmt.Errorf("runtime %s: variable %s needs a distinct model name, got %q", m.Profile.Name, v, name)
+			return nil, nil, nil, fmt.Errorf("runtime %s: variable %s needs a distinct model name, got %q", m.Profile.Name, v, name)
 		}
 		names[name] = true
 		out = append(out, runtimeRead{Name: name, Read: read})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return cases, out, nil
+	return cases, out, finishes, nil
 }
 
 // GenerateRuntime emits a file of package pkg defining the interface
@@ -143,6 +154,7 @@ func runtimeTable(m cr.GroupModel, b RuntimeBinding) ([]runtimeCase, []runtimeRe
 //
 //	func ApplyRuntime(worker RuntimeWorker, event string) (bool, error)
 //	func ProjectRuntime(worker RuntimeWorker) map[string]any
+//	func RuntimeFinish(outcome string) (string, bool)
 //
 // ApplyRuntime drives the worker for each event the binding routes: an
 // enqueue adds the key, a start takes it, every finish outcome waits for the
@@ -152,12 +164,15 @@ func runtimeTable(m cr.GroupModel, b RuntimeBinding) ([]runtimeCase, []runtimeRe
 // It reports whether event named a runtime event. ProjectRuntime reads the
 // worker's queue and clock under the model's names. Both take only the
 // worker: they never read expected model state, and the file imports no
-// package of this module.
+// package of this module. RuntimeFinish names the finish event of a result
+// outcome the worker reports (success, error, requeue, after or
+// errorAfter), for a replay that observes the controller's result instead
+// of driving it.
 func GenerateRuntime(pkg string, m cr.GroupModel, b RuntimeBinding) ([]byte, error) {
 	if err := validPackage(pkg); err != nil {
 		return nil, err
 	}
-	cases, reads, err := runtimeTable(m, b)
+	cases, reads, finishes, err := runtimeTable(m, b)
 	if err != nil {
 		return nil, err
 	}
@@ -175,9 +190,10 @@ func GenerateRuntime(pkg string, m cr.GroupModel, b RuntimeBinding) ([]byte, err
 		Package  string
 		Name     string
 		Cases    []runtimeCase
+		Finishes []runtimeFinish
 		Reads    []runtimeRead
 		Now, Due string
-	}{Header, pkg, m.Profile.Name, cases, reads, now, due})
+	}{Header, pkg, m.Profile.Name, cases, finishes, reads, now, due})
 }
 
 const runtimeTemplate = `{{.Header}}
@@ -197,6 +213,7 @@ type RuntimeWorker interface {
 	Processing() bool
 	Retries() int64
 	Clock() (now, due int64)
+	Outcome() string
 	EnqueueLow()
 	Sync() error
 	Synced() bool
@@ -222,6 +239,18 @@ func ApplyRuntime(worker RuntimeWorker, event string) (bool, error) {
 {{- end}}
 	}
 	return false, nil
+}
+
+// RuntimeFinish names the finish event of {{.Name}} for a result outcome the
+// worker reports. It returns false for an outcome no routed event ends.
+func RuntimeFinish(outcome string) (string, bool) {
+	switch outcome {
+{{- range .Finishes}}
+	case {{q .Outcome}}:
+		return {{q .Event}}, true
+{{- end}}
+	}
+	return "", false
 }
 
 // ProjectRuntime reads the worker's queue and clock under the model's

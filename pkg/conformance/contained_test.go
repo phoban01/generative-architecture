@@ -1,0 +1,234 @@
+package conformance_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/phoban01/generative-architecture/pkg/conformance"
+	"github.com/phoban01/generative-architecture/pkg/effect"
+	"github.com/phoban01/generative-architecture/pkg/expr"
+	"github.com/phoban01/generative-architecture/pkg/model"
+)
+
+// choiceModel is a controller whose one branch reads the choice local c:
+// true writes, false reads. bump and done are environment events.
+func choiceModel(t *testing.T, bound string) *model.Compiled {
+	t.Helper()
+	u := func(kv ...string) map[string]expr.Expression {
+		out := map[string]expr.Expression{}
+		for i := 0; i < len(kv); i += 2 {
+			out[kv[i]] = expr.Expression(kv[i+1])
+		}
+		return out
+	}
+	m, err := model.Compile(model.Spec{Name: "Choice", State: map[string]model.Variable{
+		"pc": {Type: "int", Initial: "-1"}, "finished": {Type: "bool", Initial: "false"}, "outcome": {Type: "string", Initial: `""`},
+		"c": {Type: "bool", Initial: "false"}, "x": {Type: "int", Initial: "0"}, "processing": {Type: "bool", Initial: "false"},
+	}, Actions: []model.Action{
+		{Name: "begin", Guard: "!processing", Updates: u("processing", "true", "pc", "1", "finished", "false", "c", "false")},
+		{Name: "choose_c_0", Guard: "c != false", Updates: u("c", "false")},
+		{Name: "choose_c_1", Guard: "c != true", Updates: u("c", "true")},
+		{Name: "node1_branch", Guard: "!finished && pc == 1", Updates: u("pc", "c ? 2 : 3")},
+		{Name: "write_ok", Guard: "!finished && pc == 2", Updates: u("x", "x + 1", "pc", "4"), Effect: "write"},
+		{Name: "write_error", Guard: "!finished && pc == 2", Updates: u("pc", "5"), Effect: "write"},
+		{Name: "read_found", Guard: "!finished && pc == 3", Updates: u("pc", "4"), Effect: "read"},
+		{Name: "node4_return", Guard: "!finished && pc == 4", Updates: u("finished", "true", "outcome", `"success"`, "pc", "-1")},
+		{Name: "node5_return", Guard: "!finished && pc == 5", Updates: u("finished", "true", "outcome", `"error"`, "pc", "-1")},
+		{Name: "finish", Guard: `processing && finished && outcome == "success"`, Updates: u("processing", "false")},
+		{Name: "finishError", Guard: `processing && finished && outcome == "error"`, Updates: u("processing", "false")},
+		{Name: "bump", Guard: "!processing && x < 2", Updates: u("x", "x + 1")},
+		{Name: "done", Guard: "!processing && x == 2", Updates: u()},
+	}, Effects: []effect.Descriptor{
+		{ID: "write", Resource: effect.Resource{Version: "v1", Kind: "ConfigMap"}, Operation: "update", Consistency: "direct"},
+		{ID: "read", Resource: effect.Resource{Version: "v1", Kind: "ConfigMap"}, Operation: "get", Consistency: "direct"},
+	}, Properties: []model.Property{{Name: "bounded", Expression: expr.Expression("x <= " + bound)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+var choiceSchedule = conformance.Schedule{Begin: "begin", Finish: []string{"finish", "finishError"}, Effects: map[string]conformance.EffectEvent{
+	"write_ok": {Effect: "write", Outcome: "ok"}, "write_error": {Effect: "write", Outcome: "error", Error: true}, "read_found": {Effect: "read", Outcome: "found"},
+}}
+
+// scripted is an implementation whose invocations perform the listed
+// effects and return the listed result. A write increments x by step.
+type scripted struct {
+	effects []string
+	result  string
+	step    int64
+	x       int64
+	i       int
+	running bool
+}
+
+type scriptedPending struct {
+	s      *scripted
+	effect string
+}
+
+func (p scriptedPending) Effect() string { return p.effect }
+func (p scriptedPending) Complete(_ context.Context, inject bool) (string, error) {
+	if inject {
+		p.s.result = "finishError"
+		return "error", nil
+	}
+	if p.effect == "write" {
+		p.s.x += p.s.step
+		return "ok", nil
+	}
+	return "found", nil
+}
+
+func (s *scripted) Apply(_ context.Context, event string) error {
+	if event == "bump" {
+		s.x++
+	}
+	return nil
+}
+func (s *scripted) Project(context.Context) (map[string]any, error) {
+	return map[string]any{"x": s.x, "processing": false}, nil
+}
+func (s *scripted) Begin(context.Context) error { s.i, s.running = 0, true; return nil }
+func (s *scripted) Next(context.Context) (conformance.Pending, string, error) {
+	if !s.running {
+		return nil, "", errors.New("no invocation")
+	}
+	if s.i < len(s.effects) {
+		s.i++
+		return scriptedPending{s, s.effects[s.i-1]}, "", nil
+	}
+	s.running = false
+	return nil, s.result, nil
+}
+
+func TestReplayContainedPinsThePathTheTraceFixed(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "choose_c_1", "node1_branch", "write_ok", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: []string{"write"}, result: "finish", step: 1}, []string{"x", "processing"}, choiceSchedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Pinned || r.Divergence != 0 || r.Exhausted != 0 || len(r.Free) != 0 || r.Steps != 7 {
+		t.Fatalf("report %+v", r)
+	}
+	if r.Coverage["write_ok"] != 1 || r.Coverage["finish"] != 1 || r.Coverage["bump"] != 1 || r.Coverage["begin"] != 1 {
+		t.Fatalf("coverage %v", r.Coverage)
+	}
+}
+
+func TestReplayContainedAdmitsAnotherChoice(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "choose_c_1", "node1_branch", "write_ok", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The controller reads instead of writing: the model admits it with
+	// c false, so the trace's path is not the one taken.
+	r, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: []string{"read"}, result: "finish", step: 1}, []string{"x", "processing"}, choiceSchedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Pinned || r.Divergence != 6 || r.Exhausted != 0 || r.Steps != 7 {
+		t.Fatalf("report %+v", r)
+	}
+	if r.Coverage["read_found"] != 1 || r.Coverage["write_ok"] != 0 {
+		t.Fatalf("coverage %v", r.Coverage)
+	}
+}
+
+func TestReplayContainedInjectsTheTracesErrors(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "choose_c_1", "node1_branch", "write_error", "node5_return", "finishError")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: []string{"write"}, result: "finish", step: 1}, []string{"x", "processing"}, choiceSchedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Pinned || r.Coverage["write_error"] != 1 || r.Coverage["finishError"] != 1 {
+		t.Fatalf("report %+v", r)
+	}
+}
+
+func TestReplayContainedExhaustsTheSchedule(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "choose_c_1", "node1_branch", "write_ok", "node4_return", "finish", "bump", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reading leaves x at 0; after bump x is 1 and done is disabled.
+	r, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: []string{"read"}, result: "finish", step: 1}, []string{"x", "processing"}, choiceSchedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Pinned || r.Exhausted != 8 || r.Steps != 7 {
+		t.Fatalf("report %+v", r)
+	}
+}
+
+func TestReplayContainedFailures(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "choose_c_1", "node1_branch", "write_ok", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name     string
+		impl     *scripted
+		category conformance.Category
+		message  string
+	}{
+		{"unexplained effect", &scripted{effects: []string{"delete"}, result: "finish", step: 1}, conformance.CategoryConformance, "performs delete; the model admits write, read"},
+		{"second effect", &scripted{effects: []string{"write", "read"}, result: "finish", step: 1}, conformance.CategoryConformance, "performs read; the model admits finish"},
+		{"result", &scripted{effects: []string{"write"}, result: "finishError", step: 1}, conformance.CategoryConformance, "returned finishError; the model admits finish"},
+		{"state", &scripted{effects: []string{"write"}, result: "finish", step: 2}, conformance.CategoryConformance, "no candidate agrees on [x]"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := conformance.ReplayContained(context.Background(), m, trace, tc.impl, []string{"x", "processing"}, choiceSchedule)
+			f, ok := conformance.AsFailure(err)
+			if !ok || f.Category != tc.category || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestReplayContainedReportsSafety(t *testing.T) {
+	m := choiceModel(t, "1")
+	trace, err := conformance.Scenario(m, "begin", "choose_c_1", "node1_branch", "write_ok", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: []string{"write"}, result: "finish", step: 1}, []string{"x", "processing"}, choiceSchedule)
+	f, ok := conformance.AsFailure(err)
+	if !ok || f.Category != conformance.CategorySafety || f.Step != 7 || f.Event != "bump" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestReplayContainedRejectsABadSchedule(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []conformance.Schedule{
+		{Begin: "start", Finish: []string{"finish"}},
+		{Begin: "begin", Finish: []string{"stop"}},
+		{Begin: "begin", Finish: []string{"finish"}, Effects: map[string]conformance.EffectEvent{"write_ok": {Effect: "write"}}},
+	} {
+		_, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{result: "finish"}, []string{"x"}, s)
+		if f, ok := conformance.AsFailure(err); !ok || f.Category != conformance.CategoryTool {
+			t.Fatalf("schedule %+v: %v", s, err)
+		}
+	}
+}

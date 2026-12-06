@@ -7,7 +7,8 @@ writes no IR while a construct is unsupported. A test in
 
 `abstraction.yaml` (#133) is the abstraction an adopter would write for this
 controller. `report.yaml` is the `VerificationReport` of the whole pipeline:
-`extract` fails closed, and `generate`, `check` and `replay` refuse to run.
+`extract` fails closed, and `generate`, `check` and `replay` refuse to run
+(when this list was written; see the note at the end).
 Its result is `incomplete`. Gaps 16 to 20 come from writing the abstraction
 and from running the `generate` frontend past the missing IR in a scratch
 test.
@@ -423,7 +424,14 @@ gap 7 at line 528 (`result must be the zero value of its type`).
   whole `Reconcile` extracts: lists, loops and loop elements (ADR-0011),
   decisions on the clock as choices (ADR-0012) and the helper calls as
   outside statements (ADR-0013). `arch generate` and `arch check` run in
-  strict mode; only replay stays out.
+  strict mode; replay stayed out until ADR-0016.
+- With `replay: {clock: Clock, instant: ...}` (2026-12-06), `arch replay`
+  builds the adapter in this module and drives the controller through the
+  40 traces with the clock fixed. The module requires the library for that,
+  replaced with the checkout, and `hack/archreplay.go` keeps the
+  requirement through `go mod tidy`. The controller takes its own path
+  through the choices, and the model admits it on every trace: 37 traces
+  pinned, 3 contained.
 
 ## Adoption notes
 

@@ -119,7 +119,7 @@ Without `KUBEBUILDER_ASSETS` these tests skip. With `ENVTEST_REQUIRED=1` they fa
 
 `.github/workflows/arch.yml` is a reusable workflow for adopters. It installs `arch`, Quint and LikeC4, then runs `arch extract`, `generate`, `check`, `replay`, `render` and `diff` on one project document. It uploads the output directory as the `architecture` artifact: generated models and diagrams, the rendered site, the reports with their receipts, the sampled traces and the IR diff.
 
-The job fails on a constraint violation or Quint finding, on a replay finding, on evidence whose inputs changed, and on any tool failure. A changed IR against the base branch is reported, not failed. Replay runs in inventory mode by default, because `arch` has no replay adapter yet. Sampling is bounded, so a pass is not exhaustive verification.
+The job fails on a constraint violation or Quint finding, on a replay finding, on evidence whose inputs changed, and on any tool failure. A changed IR against the base branch is reported, not failed. Replay runs in inventory mode by default, so an unsupported construct is reported, not failed. Sampling is bounded, so a pass is not exhaustive verification.
 
 ```yaml
 jobs:

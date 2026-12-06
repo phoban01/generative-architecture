@@ -62,7 +62,7 @@ on:
         type: boolean
         default: true
       replay-strict:
-        description: Fail replay on unsupported findings. arch has no replay adapter yet, so a strict replay always fails today.
+        description: Fail replay on unsupported findings, such as a controller arch generate writes no adapter for.
         type: boolean
         default: false
       samples:

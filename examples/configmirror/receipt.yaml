@@ -45,11 +45,11 @@ status:
     - path: examples/configmirror/generated/environment_generated.go
       sha256: 89c807e758ae5c150fbf7351455ce4ffe06c8f008ad31bb2540d34e17ab6519f
     - path: examples/configmirror/generated/gating_generated.go
-      sha256: 0792b47a2a478831240717a88f094f25cf43b8d9456f698977c9b49f572050e3
+      sha256: b38498cade5ad5407854b896e32276b40e6c72883217adf170c481efc77e34ba
     - path: examples/configmirror/generated/projection_generated.go
-      sha256: c10998d9a47abfc3555c57c1a323301ca9086fb10f3c0cf05f5545f00c0a506a
+      sha256: 32f1f01d0f1ad599b5763856fa40cae50b0a13795490e721b48391043c198aa8
     - path: examples/configmirror/generated/runtime_generated.go
-      sha256: 6c9cee527d18d4116357418e63749b2cc969a82f182db6097befa5df44e95906
+      sha256: 01e236fd8a5c6fa4479bd54e8435887abe8a6005f08b1756587644b27aafd1bd
     - path: examples/configmirror/mutations.yaml
       sha256: bea30bec9225450c82a5e08ea7edb7dc8ccd34fb65d9b36a75b580df690e4df8
     - path: examples/configmirror/project.yaml
@@ -59,27 +59,27 @@ status:
     - path: go.sum
       sha256: ed5af2f8d19b41f7406479adef9ab0a7ee5430f55509febeba1c7d3c877d7348
     - path: pkg/abstraction/abstraction.go
-      sha256: 3ece4d49fd3780dd3c6a6d41a802608929bba6e9ab527363374c9ab0200ea86c
+      sha256: 68be23f8fe2218b533a257b329b0d07e2773e08173ad4f0b594113c751c9d9bc
     - path: pkg/adaptergen/abstraction.go
-      sha256: d4ac2ec54b307bbb84fcca0255803b6cadcd8284ca4a81607fcd2a2479267557
+      sha256: bafce2fb3445922cc9ed880b5a0b50f43424fc4138cae0a700c39fe70cae891f
     - path: pkg/adaptergen/environment.go
       sha256: f0a472a2fb390c29accd17aa44041b92de4c594eeeaf6359f79d8b600958f819
     - path: pkg/adaptergen/gating.go
-      sha256: 961d3679fd9b3d02fe494cfe2129b9708406f0e5057b9034f881c9eb833bf33d
+      sha256: 979bc0f0560deff2a7d9a9c9bb639261e2e2c77e238c28eb270b9d27f135fbdd
     - path: pkg/adaptergen/generate.go
       sha256: 23ba80818bb0ad6700cfaf1cef2be9861c32ab5ecfdbc08753934efb37907284
     - path: pkg/adaptergen/invocation.go
       sha256: 036fd743f7d53b2751c987506353e1aca9d5bd82a5a2fbd949c8e6fbc43babd5
     - path: pkg/adaptergen/projection.go
-      sha256: 6b0f3151d9d1e9628d33bc20d5f0356fdde958b892a8e64184b193e7973dc423
+      sha256: 946941a3b628edfceef04d52a2806d5ddfe3f353973ca1ae613275208c789cd6
     - path: pkg/adaptergen/proxy.go
       sha256: 80d06f4552a8c3fec10a0a10cf80df6f136d98de6f57bafa9ca73a33eea29642
     - path: pkg/adaptergen/references.go
       sha256: 48a15572b9bd7ffb46bc0bc51b91b5a38a4ddcd6a40be836dadc63a910b3cf30
     - path: pkg/adaptergen/replay.go
-      sha256: 776349add8f60619c379b230af7d2c93e9755a9c075871a637f068bdf468175b
+      sha256: 61d5947ac7bbd658520d716adee11d70840a401f5646cfd1f52920f97413a59b
     - path: pkg/adaptergen/runtime.go
-      sha256: fdbffca3a7f7d055c68c7fbac78e1d86aa123116993bba4237e6a85afc0dc19b
+      sha256: a4821cd300e827e75f168607d7e83ea79be81873b3ed5f1526585dddb08e880b
     - path: pkg/adaptergen/watches.go
       sha256: 62109746ffdea633803d8d8fbff75558808862401a7f31a43ba12d780cbafe43
     - path: pkg/boundary/boundary.go
@@ -106,14 +106,16 @@ status:
       sha256: 7b2d1b7550e11422a8d4f112e0847afd4200452abe29fce60a95dd397daedf0e
     - path: pkg/composition/report.go
       sha256: 059d2e568b70a69933b9399cb75f0e7c7e4fdebe85baa92151c8795b73e3e669
+    - path: pkg/conformance/contained.go
+      sha256: cfe3bb0feb7445cce3a9ddfe05ee403d45e734ceadb52e96c79912db9baea469
     - path: pkg/conformance/failure.go
       sha256: 5e2e23dd6f3182727e721586b48737fe6f934903f106f0a3536b7fce02058162
     - path: pkg/conformance/minimize.go
-      sha256: 82a585b1fc4b90a6503e6d6ec594029e6c6ac0229a040722e5be18ed9f3a2984
+      sha256: 636b6f2890fc1726ebb45b20519bc6ba4e3ca771d9a79a665445b1c620651c06
     - path: pkg/conformance/replay.go
-      sha256: 2f10d8b37e468049bc4e65b656d881c035d4de90c98f217c0af4e9b97daf60aa
+      sha256: 164e43a13eec4ef6a27bdaf68f92b22f59722d5258a4b80c80f41864f05d03fd
     - path: pkg/conformance/write.go
-      sha256: c232a41e2bf2014b3dbe15d1a7113c0aa5dd2a372d565296fe860a6ff6d0d5cd
+      sha256: 01a760c4ae2fa46c8d739cf2bfd32c6c076e7542866d79665425a6375b4c56f6
     - path: pkg/contracts/contracts.go
       sha256: 45a24f778917ab6a7e2029ebbcf34b9272c0dcf7e52fcd40a877eaaedd237388
     - path: pkg/controllerruntime/client.go
@@ -141,45 +143,69 @@ status:
     - path: pkg/controllerruntime/watch.go
       sha256: b3869f7ca4246ad66eafce120e68eb509e78ebd332a7e78104522d28b0481ae8
     - path: pkg/controllerruntime/worker.go
-      sha256: 20f91b078e5e27c25d988d27af1adeaf4485e0dcc491e6261c4ecfaeae537847
+      sha256: cf5c698dc8e51912103a0a2f79419b7c8085e8951fa52c57143724a8eaba1fb5
     - path: pkg/effect/effect.go
-      sha256: a40cc2aa1c0f3e199312605af3b6acb00eb5f07bb366bb50a6b0cef995fa5bed
+      sha256: 14a06ef2ce7ce2823524e8e404e725589fe9f275899fb5fd7ca3d64dcf5379a0
     - path: pkg/expr/cel.go
-      sha256: 700ce7a285a7da5e44b930bb885e5fa77211b22610609e93259cbf2250e09e34
+      sha256: d6942bd95238f8708fbf0a7e47debe4a3499e23cf80e45ccecbde948ff6fc8e9
     - path: pkg/expr/concat.go
       sha256: b4c7b207a2265b305bfec7ed07be4ac8355a66d81230a2f42a4bc470e7b4dba6
     - path: pkg/expr/free.go
       sha256: e8d04af7fa37706d35b45189133f8537b45aad82524d51bbf6a3781ff712377b
     - path: pkg/expr/rewrite.go
       sha256: 3bcb1cf7e5ce057cc7f1adf05f4b7c36ff76b1d8c39757d73fd04605ecb3ec9a
+    - path: pkg/goflow/aliases.go
+      sha256: 483c833b8d28166f78a87bcddcc6b3b381bf8415f10d4f2cc49bb14a0fe3c58b
+    - path: pkg/goflow/closures.go
+      sha256: ecbc4a05639536fb8d8b5137c48dfd6fcd1aa0232637669f4044fd98263cc675
+    - path: pkg/goflow/conditions.go
+      sha256: 7c4bc895a61f29d0f86039ce53a839a182681374ba4df3a5b41b3df31deac716
+    - path: pkg/goflow/defers.go
+      sha256: 6b0bf71d552e9a291ef14909d19a36c1d46402fb34ff5957a1163ba88ecefe40
     - path: pkg/goflow/diagnostic.go
       sha256: d5074f481ce0c73766b96532fdec9e40e22c97059456158249fb9f2163f46113
+    - path: pkg/goflow/elements.go
+      sha256: fc775774c89b0229b423c78f0cf35c61cbed6e709ead28e72b97f8ea993f06e8
     - path: pkg/goflow/external.go
       sha256: cc720b09df02824b8e2937dffa0314e802b180673a117026487b62aacea4526c
     - path: pkg/goflow/extract.go
-      sha256: 42ff2c7661dbc68230a7b4150014f2ce4ec84dfa94f16322da06e4451d78f49f
+      sha256: 9f539c7e756366c54fc15ffc4854cc29e42fc71e65f94a3f45a62540639cc205
     - path: pkg/goflow/idioms.go
-      sha256: ff6b2d8a354533d7764c907c163b76d20fdf51dc7ef950eafd6a3982d78ac23d
+      sha256: 6fa476ab360cee1cf464aa906662c862172b908cf44ba1b659e5eb94e48c581d
+    - path: pkg/goflow/keylocal.go
+      sha256: 792a17d374bc86eee1b48fce828b59b0ec531760c1d5c89f833607df319fd0a5
     - path: pkg/goflow/logging.go
-      sha256: 976a52f7cc940f2f7bcc5bf9fefe1e98bf890a4ea24187ebd6c8df23f3618484
+      sha256: 709eb35883e16345d6e098e93ecebdf30591d24e28c30baaa07a71f8332a57cc
+    - path: pkg/goflow/loops.go
+      sha256: 49eb022b09bcb542e244665993f141c33c57963066c284265396cde82aebecda
+    - path: pkg/goflow/metaidioms.go
+      sha256: d09fcc84d5cb8ada6e8ea485f7101da936f8be9f8738ad925b53695c90841622
     - path: pkg/goflow/objectcall.go
       sha256: 534943c36c996faffe9794b6bcc223287e21640d47fce31a1febf4b0e815be21
     - path: pkg/goflow/objects.go
-      sha256: af0f718d86c18e412de0e37cb54350c04ad8080b2f29a749376607089d608145
+      sha256: 35cfb41b3809ff8e8c31d47b9b149683fec6507924b8ad2ce9446e9e8c234e20
+    - path: pkg/goflow/optional.go
+      sha256: a8c6ed9c5b5cd90f81bedd0344e988eb1c9815e4dcb3010ea6e3161175462cf8
+    - path: pkg/goflow/outside.go
+      sha256: 790feee1734867a23ea7cd5824701f5d8617efe1d0d6f2ae2eaecf7a5deec41e
     - path: pkg/goflow/pure.go
-      sha256: 1bf500d5f760815e1aab7aed54227056ab9de0f299e9004973895e14ebfe8a87
+      sha256: 4480edbc2de2544ebcb8e77a57a79f8c77eeeb74cc70c3bb6108a686fe16dc8e
     - path: pkg/goflow/quantity.go
       sha256: 98259b932d634f109f21b07ed63206b658b05a6ce21ecdf70b3845edfc238934
     - path: pkg/goflow/requeue.go
       sha256: fd7195f0637cdb151ca95cf623764e32536aaf396f0ce86accef3014f4cc9eee
     - path: pkg/goflow/select.go
       sha256: 70e423da85d957b5fa52cd8468e22c1b790cce7e66dc05dbea0bc1909ab978d8
+    - path: pkg/goflow/tailcall.go
+      sha256: 4587b399d44f81bac8dbb6656372a0a9fc05b442ba59eb07d0422c50b707cbb7
     - path: pkg/goflow/typed.go
-      sha256: 857d91a709d471d3fd5ae9c259227b0d07754eba20eddd8290ae29d76e27d6da
+      sha256: 68d8704ebd48486b4018a917c6d8f44eff7b57a3a66fe359568a588e622a3b4e
+    - path: pkg/ir/assumption.go
+      sha256: 0df9abd9388b3de2a4eb07b63982ce66f15a650975a631d8a088684171b0763b
     - path: pkg/ir/diff.go
-      sha256: 3b8f74b392a2a55f57926527e158de9974a87c34457104a2301dfbe49e9b2b11
+      sha256: 07d006c2828b92a4b8cb898c3695c9e8957f05e5c5e261cf7a256ff425f068ed
     - path: pkg/ir/document.go
-      sha256: a1954af53db861a1cf59e54b24f1a42452718300719b1c6a565b16e854369398
+      sha256: 3bea558432bbf4380af34be6b1d04297a44a4a6cb39dbb5a8d21b145a46980f0
     - path: pkg/ir/effect.go
       sha256: b678950adc413058a5011ba9737b757fbb56dd262d1f8e7896bfc4a9b5fce483
     - path: pkg/ir/evidence.go
@@ -187,7 +213,7 @@ status:
     - path: pkg/ir/identity.go
       sha256: fda5486ccd4a7b2f4bd26c2dea2cd7554c90bfe48d66e57bcec1c7eee16fdee9
     - path: pkg/ir/process.go
-      sha256: 3b63b0b586f15a128904308326a0b9672f400de57cd6334f26958ac89203ba5f
+      sha256: d3dcb576b60404e0ca9ba4613e983105b939f0215780f6cbcb0fc6177b2bb679
     - path: pkg/ir/provenance.go
       sha256: d2658539018a61b65406523126fae8e86efe0b46a50bdb41f9919fcdb33bd7d0
     - path: pkg/ir/watch.go
@@ -216,8 +242,12 @@ status:
       sha256: 32a3fe1f8893ae6aeb005133357a4c564b89d1931d6b2276f0b4f01646f42b25
     - path: pkg/likec4/workspace.go
       sha256: 94393d3c9b3e41c6e0d3c5d8a1d6655a12a49c9f78b61ae603b4b0d2dc01c5a9
+    - path: pkg/modcache/modcache.go
+      sha256: c281efc81234a02900431248aaef379194c9a57f098a671136b99f1bf50a4bc6
     - path: pkg/model/model.go
       sha256: 18e96e169979861a54be5e5dccaa5d8bbfebc4527f1720731c91214670ce51b5
+    - path: pkg/model/stepper.go
+      sha256: b702eb9315a87e4b8fe39f49f2918e7f15ecca1bd4a9b4a496570777bd8ae81e
     - path: pkg/model/temporal.go
       sha256: 9863586deb0029cd3b281b616df368f0099e18c1b1e27c2a69a9ca7e58b5e6b4
     - path: pkg/mutation/detect.go
@@ -231,9 +261,9 @@ status:
     - path: pkg/process/summaries.go
       sha256: 1b441a02d6228bdd4a62bc572ffc67373f4f219ec7b334a8e26bcf2bc5a381cf
     - path: pkg/project/model.go
-      sha256: 4bfd5267da2507ada78117ac39092ed7f976f8b29fc55bd95bc9662f454f6bb8
+      sha256: c129dff3f54c530e097f9760216e776b046765ca8ef3a9780fe28dd7ac41e4e6
     - path: pkg/project/project.go
-      sha256: 335422f2b26f087bc9387f8b4bcee20aa03b9362bbb528027cd4ae8dfa40e474
+      sha256: 2d97ef6ac55e5e3a3709591bbc389c3a744295a11737e33fe77898fef844cb51
     - path: pkg/protocol/protocol.go
       sha256: b9dbe583dd9beaaa5a224d399772f49e62b58ab375650c2a3d83db4d3b303f7e
     - path: pkg/quint/differential.go
@@ -245,11 +275,13 @@ status:
     - path: pkg/quint/run.go
       sha256: 44b49097da14d0fc04c135d3cb50bfbaebcd23f753f44a7612ed086c1827d61c
     - path: pkg/quint/steer.go
-      sha256: 468fd125bf4748ecfd1cd226e9835acf6725f4e1ff9eceee474b3680f34a2c7c
+      sha256: 88ed837de45ff19ef8363a649016643a6cee27146141d21832032ae0d18b5efe
     - path: pkg/quint/verify.go
       sha256: e51cbc83bd3e1fbb305e1cd4f45c07ac343e7d273a207fce8db1cee83b279889
+    - path: pkg/receipt/pinned.go
+      sha256: 52eb6aa4d29c682fa5c0b20efcd2750a895015083f0ce9d0a118e52c2441bcab
     - path: pkg/receipt/receipt.go
-      sha256: 79258e563d99deb6a6f348211c07c62a53494d0d67d6589866e7b6071dc3c60a
+      sha256: ec06d9e27b11068f7cbaf601f1b26bb91bf012757ba1b73a618f96e9862944b0
     - path: pkg/report/composition.go
       sha256: afd2d8e1f7e9e1040b043599f5feccb23ee2527491075b1ce1f593445986ee78
     - path: pkg/report/support.go
@@ -257,15 +289,15 @@ status:
     - path: pkg/report/temporal.go
       sha256: abf4bc1658b4c5415b82c8628a6a0c43d97535e5b108b8ed8674dd7dbd24e349
     - path: pkg/report/verification.go
-      sha256: 6f48bddd1c2e218f647dc44e1b6086828d78465b163eebe47bb69778c0b7d297
+      sha256: dd021dc10bd072c20f4ff206cd866434bc3162e627755edfc226d14afb1c8062
     - path: pkg/sourcegen/discover.go
-      sha256: 14d70193ef3e66f400b526cb857fd18e4f531998e04024b71d0df50bc02b22dc
+      sha256: e875cbd110ea160acd5b5147675d85e7b508c5796946c9e9eea05e6016fd4428
     - path: pkg/sourcegen/extract.go
       sha256: a3511a9b658a00dc022156252f702af703cb68d3f47aed5ec13efc406aebc2fa
     - path: pkg/sourcegen/types.go
       sha256: e4cff4356044356acc183a7952658c00eda6ce762c34b7de763e9d421b7910cd
     - path: pkg/summaries/data/README.md
-      sha256: d0254e34f84020b4ffda98851377b953444f848c490a27d62bc519c589996373
+      sha256: 840896cf0699857b8feb9d3002493f7317021c82fef1a6ab44504fd4fe29e587
     - path: pkg/summaries/data/create.yaml
       sha256: dc575d00ce4a10e8687f5e38f58bb071a1b3415dfe85f186f49cf7c1ffd940fc
     - path: pkg/summaries/data/delete.yaml
@@ -273,9 +305,15 @@ status:
     - path: pkg/summaries/data/get.yaml
       sha256: 783a03875e36151bfe187ec6918ecb829ff94a1b6820e5f4a5165ccae84871bc
     - path: pkg/summaries/data/list.yaml
-      sha256: ef65458650b02c882923478b0e79c335f9f49af7439f9e6936e222d69f2b38f0
+      sha256: db39f6371b93fd582663212e8478513219adb04fd1fadfb190795031e8f437a4
+    - path: pkg/summaries/data/mergepatch.yaml
+      sha256: 67bdd1d4a70a2ee39dec03269d5eabce3d294089394e0cd0e664b0f046a1a0d1
+    - path: pkg/summaries/data/ownerread.yaml
+      sha256: 63d485d653b5bc34e37e7fa2c8f880c4324213c81e8f15df97071d8daae0e7ed
     - path: pkg/summaries/data/patch.yaml
       sha256: 11ca06e85f713fbaac84e5ce65ffe83622f4f38d20658e4d2d540c950bb36d3b
+    - path: pkg/summaries/data/pausedcondition.yaml
+      sha256: d104479bc97177cf77deb28e1fbbb51c861eb2c13d064b036e22742b2ef72654
     - path: pkg/summaries/data/update.yaml
       sha256: 8f804da1d4a84daa5799e1605ebc9011aeb309d1a658998270ad449f69814732
     - path: pkg/summaries/object.go
@@ -283,13 +321,13 @@ status:
     - path: pkg/summaries/registry.go
       sha256: bd08f77864a7e1691166cc6f9b3fe09b6184662284485c2992b0210f6487b0be
     - path: pkg/summaries/summary.go
-      sha256: c08fb16b3af87eeb408909e2972cda3f7f438e89dcc50d236c03935e2625e927
+      sha256: 691bf2a3418e6a82aad2d46a6d01ade79d3919376c90d2b0ba8b65690c72993f
     - path: pkg/watchmodel/mapping.go
       sha256: 882a3981dda3a5be209c98dd9be16f46daeb5740bb80af6f2166434e825d0a1d
     - path: pkg/watchmodel/model.go
       sha256: da003884e70a218020084ce6c99b821bb125605d706494542096b9c603e5cfa2
     - path: pkg/watchmodel/predicates.go
-      sha256: aba48be8d2eb50351f7355f1fb31e7b70aeb3f24fc213b361540c9534bc7c4f7
+      sha256: d21718c49dfd4f3021ed979317a1685b467b8c9516a0b836fb6f5f1661f328f6
   tools:
     go: go1.26.8
     quint: 0.33.0

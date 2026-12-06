@@ -88,7 +88,9 @@ func runReplay(g globals, args []string) error {
 	switch {
 	case len(findings) > 0:
 	case hasAdapter:
-		v.Findings = append(v.Findings, replayImplementation(g, ev, paths)...)
+		findings, summary := replayImplementation(g, ev, paths)
+		v.Findings = append(v.Findings, findings...)
+		v.Replay = summary
 	default:
 		v.Findings = append(v.Findings, report.Finding{Category: report.CategoryUnsupported, Message: fmt.Sprintf(noAdapter, filepath.Join(g.out, adapterDir))})
 	}
@@ -106,23 +108,50 @@ type replayResult struct {
 	Message  string         `json:"message"`
 	Property string         `json:"property"`
 	Diverged []string       `json:"diverged"`
+	// Pinned, Divergence, Exhausted, Free and Clock describe a contained
+	// replay (ADR-0016).
+	Pinned     bool     `json:"pinned"`
+	Divergence int      `json:"divergence"`
+	Exhausted  int      `json:"exhausted"`
+	Free       []string `json:"free"`
+	Clock      string   `json:"clock"`
 }
 
 // replayImplementation builds the generated adapter in the project's
 // module and runs it over the traces. Each failed trace is a finding of
-// the adapter's category; a build or run failure is a tool finding.
-func replayImplementation(g globals, ev evidence, paths []string) []report.Finding {
+// the adapter's category; a build or run failure is a tool finding. The
+// summary counts how the controller followed the traces (ADR-0016).
+func replayImplementation(g globals, ev evidence, paths []string) ([]report.Finding, *report.Replay) {
 	results, err := runAdapter(g, ev, paths, nil)
 	if err != nil {
-		return []report.Finding{{Category: report.CategoryTool, Message: "replay adapter: " + err.Error()}}
+		return []report.Finding{{Category: report.CategoryTool, Message: "replay adapter: " + err.Error()}}, nil
 	}
 	var findings []report.Finding
+	summary := &report.Replay{}
+	free := map[string]bool{}
 	for _, r := range results {
 		if r.Category != "" {
 			findings = append(findings, report.Finding{Category: r.Category, Trace: r.Trace, Step: r.Step, Event: r.Event, Property: r.Property, Message: "implementation: " + r.Message})
+			continue
 		}
+		if r.Pinned {
+			summary.Pinned++
+		} else {
+			summary.Contained++
+		}
+		if r.Exhausted > 0 {
+			summary.Exhausted++
+		}
+		for _, l := range r.Free {
+			free[l] = true
+		}
+		summary.Clock = r.Clock
 	}
-	return findings
+	for l := range free {
+		summary.Free = append(summary.Free, l)
+	}
+	sort.Strings(summary.Free)
+	return findings, summary
 }
 
 // runAdapter builds the generated adapter in the project's module through

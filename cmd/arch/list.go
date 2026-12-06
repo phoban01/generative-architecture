@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
 	"sort"
 	"strconv"
@@ -112,6 +113,7 @@ const requestType = "sigs.k8s.io/controller-runtime/pkg/reconcile.Request"
 // controller's own. Any other option is an error.
 func (x *extraction) listCall(c goflow.Callee, call *ast.CallExpr, local string, r abstraction.Resource, e clientEffect) (goflow.Node, error) {
 	namespace := ""
+	indexKey := ""
 	for _, arg := range call.Args[2:] {
 		t := x.info.TypeOf(arg)
 		name := ""
@@ -154,6 +156,14 @@ func (x *extraction) listCall(c goflow.Callee, call *ast.CallExpr, local string,
 			if !owned {
 				return goflow.Node{}, fmt.Errorf("%s: MatchingFields indexes %s by the request's name, but the abstraction declares no owner reference from %s to %s", c, r.GVK.Kind, r.GVK.Kind, keyResource.GVK.Kind)
 			}
+			// The replay registers the index on its client by the key the
+			// controller registers at setup, so the key's constant value is
+			// recorded beside the node (ADR-0016).
+			value, ok := constantString(x.info, x.pkg.Syntax, kv.Key)
+			if !ok {
+				return goflow.Node{}, fmt.Errorf("%s: MatchingFields key %s must be a string constant, the index the controller registers", c, goflow.Code(kv.Key))
+			}
+			indexKey = value
 		default:
 			return goflow.Node{}, fmt.Errorf("%s: unsupported List option %s; only InNamespace and MatchingFields are supported", c, goflow.Code(arg))
 		}
@@ -171,8 +181,14 @@ func (x *extraction) listCall(c goflow.Callee, call *ast.CallExpr, local string,
 	}
 	b := map[string]string{"$items": listSymbol(local), "$catalog": catalog, "$resource": r.GVK.Kind}
 	var options map[string]string
+	if namespace != "" || indexKey != "" {
+		options = map[string]string{}
+	}
 	if namespace != "" {
-		options = map[string]string{"namespace": namespace}
+		options["namespace"] = namespace
+	}
+	if indexKey != "" {
+		options["indexKey"] = indexKey
 	}
 	return goflow.Node{Kind: ir.OpList, Effect: e.Effect, Consistency: e.Consistency, Bindings: b, Options: options}, nil
 }
@@ -366,4 +382,55 @@ func declaredLogging(decl project.Controller) map[string]bool {
 		out[pkg] = true
 	}
 	return out
+}
+
+// constantString resolves a string expression the controller fixes at
+// build time: a literal, a named constant, or a package-level variable of
+// files initialized with a literal and never assigned again, such as the
+// index key of the kubebuilder tutorial.
+func constantString(info *types.Info, files []*ast.File, e ast.Expr) (string, bool) {
+	if tv, ok := info.Types[e]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
+		return constant.StringVal(tv.Value), true
+	}
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	switch obj := info.ObjectOf(id).(type) {
+	case *types.Const:
+		if obj.Val().Kind() == constant.String {
+			return constant.StringVal(obj.Val()), true
+		}
+	case *types.Var:
+		if obj.Parent() != obj.Pkg().Scope() {
+			return "", false
+		}
+		value, assigned := "", 0
+		for _, file := range files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.ValueSpec:
+					for i, name := range x.Names {
+						if info.Defs[name] != obj || i >= len(x.Values) {
+							continue
+						}
+						if tv, ok := info.Types[x.Values[i]]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
+							value = constant.StringVal(tv.Value)
+						}
+					}
+				case *ast.AssignStmt:
+					for _, lhs := range x.Lhs {
+						if l, ok := ast.Unparen(lhs).(*ast.Ident); ok && info.Uses[l] == obj {
+							assigned++
+						}
+					}
+				}
+				return true
+			})
+		}
+		if value != "" && assigned == 0 {
+			return value, true
+		}
+	}
+	return "", false
 }

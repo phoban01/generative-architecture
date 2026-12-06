@@ -116,6 +116,8 @@ type Verification struct {
 	// Generated lists the generated inputs, relative to the output
 	// directory, with their hashes.
 	Generated []receipt.File `yaml:"generated,omitempty"`
+	// Replay summarizes a contained implementation replay (ADR-0016).
+	Replay *Replay `yaml:"replay,omitempty"`
 	// Observed lists the variables that implementation replay compared.
 	Observed []string `yaml:"observed,omitempty"`
 	// Mutations is the detection matrix of a mutation suite: for each
@@ -240,4 +242,18 @@ func ReadVerification(path string) (Verification, error) {
 		return v, fmt.Errorf("%s: %w", path, err)
 	}
 	return v, nil
+}
+
+// Replay summarizes an implementation replay whose controller takes its
+// own path (ADR-0016). Pinned counts the traces the controller followed
+// as the trace fixed them; Contained the traces it left for another path
+// the model admits; Exhausted the traces whose schedule stopped applying
+// after such a departure. Free lists the choice locals some trace did not
+// pin, and Clock the instant the adapter's clock read, when it set one.
+type Replay struct {
+	Pinned    int      `yaml:"pinned"`
+	Contained int      `yaml:"contained"`
+	Exhausted int      `yaml:"exhausted"`
+	Free      []string `yaml:"free,omitempty"`
+	Clock     string   `yaml:"clock,omitempty"`
 }

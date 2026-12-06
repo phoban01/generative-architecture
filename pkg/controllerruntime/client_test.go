@@ -452,10 +452,17 @@ func TestTypedListIsObserved(t *testing.T) {
 		t.Fatalf("unstructured list not observed: %+v", rec.calls)
 	}
 
-	expectRejected(t, wrapped.List(ctx, list, client.MatchingFields{"metadata.name": "one"}), "List options other than the namespace and label selector")
-	expectRejected(t, wrapped.List(ctx, list, client.Limit(1)), "List options other than the namespace and label selector")
+	// A field selector passes through to the client, which needs the index
+	// the controller registers; the selector is recorded on the call.
+	if err := wrapped.List(ctx, list, client.MatchingFields{"metadata.name": "one"}); err == nil || !strings.Contains(err.Error(), "no index with name metadata.name") {
+		t.Fatalf("field selector without an index: %v", err)
+	}
+	if len(rec.calls) != 3 || rec.calls[2].Options["fieldSelector"] != "metadata.name=one" {
+		t.Fatalf("field selector not recorded: %+v", rec.calls)
+	}
+	expectRejected(t, wrapped.List(ctx, list, client.Limit(1)), "List options other than the namespace, label selector and field selector")
 	expectRejected(t, wrapped.List(ctx, list, client.HasLabels{"app"}), "only equality requirements are modelled")
-	if len(rec.calls) != 2 {
+	if len(rec.calls) != 3 {
 		t.Fatal("rejected list reached the hook")
 	}
 }

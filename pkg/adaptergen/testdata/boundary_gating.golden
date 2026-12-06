@@ -8,70 +8,150 @@ import (
 	"fmt"
 
 	"github.com/phoban01/generative-architecture/pkg/effect"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
-
-// BoundarySteps is the number of effects of process database-reconcile.
-const BoundarySteps = 3
 
 // Boundary is one completed effect boundary of process database-reconcile.
 type Boundary struct {
-	// Effect is the effect the controller reached.
-	Effect string
-	// Step is the effect's position along the process, from 1.
-	Step int64
+	// Effect is the effect the controller reached; Outcome the outcome
+	// its result classifies as.
+	Effect  string
+	Outcome string
 	// Result is the completed call; Result.Err is set exactly when the
-	// event injected an error.
+	// call failed or an error was injected.
 	Result effect.Result
+}
+
+// BoundaryOutcome is one outcome of an effect of process database-reconcile by the
+// event that names it. Inject is set for a transient outcome, which the
+// replay injects instead of executing the call.
+type BoundaryOutcome struct {
+	Event   string
+	Effect  string
+	Outcome string
+	Inject  bool
+}
+
+// boundaryOutcomes lists the boundary events of process database-reconcile.
+var boundaryOutcomes = map[string]BoundaryOutcome{
+	"readDatabase_found":           {Event: "readDatabase_found", Effect: "readDatabase", Outcome: "found", Inject: false},
+	"readDatabase_notFound":        {Event: "readDatabase_notFound", Effect: "readDatabase", Outcome: "notFound", Inject: false},
+	"readDatabase_error":           {Event: "readDatabase_error", Effect: "readDatabase", Outcome: "error", Inject: true},
+	"readInstance_found":           {Event: "readInstance_found", Effect: "readInstance", Outcome: "found", Inject: false},
+	"createInstance_created":       {Event: "createInstance_created", Effect: "createInstance", Outcome: "created", Inject: false},
+	"createInstance_alreadyExists": {Event: "createInstance_alreadyExists", Effect: "createInstance", Outcome: "alreadyExists", Inject: false},
+}
+
+// BoundaryOutcomes returns the boundary events of process database-reconcile by name.
+func BoundaryOutcomes() map[string]BoundaryOutcome {
+	out := make(map[string]BoundaryOutcome, len(boundaryOutcomes))
+	for name, o := range boundaryOutcomes {
+		out[name] = o
+	}
+	return out
 }
 
 // ApplyBoundary completes the effect boundary of process database-reconcile that event
 // names. It returns false when event names no boundary.
 func ApplyBoundary(ctx context.Context, gate *effect.Gate, event string) (Boundary, bool, error) {
-	switch event {
-	case "readDatabase":
-		b, err := gatingComplete(ctx, gate, "readDatabase", 1, &effect.Key{Namespace: "demo", Name: "db-1"}, false)
-		return b, true, err
-	case "readDatabaseFailed":
-		b, err := gatingComplete(ctx, gate, "readDatabase", 1, &effect.Key{Namespace: "demo", Name: "db-1"}, true)
-		return b, true, err
-	case "readInstance":
-		b, err := gatingComplete(ctx, gate, "readInstance", 2, nil, false)
-		return b, true, err
-	case "createInstance":
-		b, err := gatingComplete(ctx, gate, "createInstance", 3, nil, false)
-		return b, true, err
+	o, ok := boundaryOutcomes[event]
+	if !ok {
+		return Boundary{}, false, nil
 	}
-	return Boundary{}, false, nil
+	b, err := gate.Next(ctx)
+	if err != nil {
+		return Boundary{}, true, err
+	}
+	if b.Call.Descriptor.ID != o.Effect {
+		return Boundary{}, true, fmt.Errorf("expected effect %s, got %s", o.Effect, b.Call.Descriptor.ID)
+	}
+	if err := CheckBoundary(b); err != nil {
+		return Boundary{}, true, err
+	}
+	done, err := CompleteBoundary(ctx, b, o.Inject)
+	if err != nil {
+		return Boundary{}, true, err
+	}
+	if done.Outcome != o.Outcome {
+		return Boundary{}, true, fmt.Errorf("effect %s: unexpected API outcome %s (%v); the event expects %s", o.Effect, done.Outcome, done.Result.Err, o.Outcome)
+	}
+	return done, true, nil
 }
 
 // gatingInjected is the transient error an error event injects.
 var gatingInjected = errors.New("injected transient error")
 
-// gatingComplete waits for the controller's next effect boundary, requires
-// it to be effectID on the expected object, completes it (injecting an error
-// when fail is set) and checks the outcome. A mismatched boundary is left
-// pending for the caller to release by cancelling the invocation context.
-func gatingComplete(ctx context.Context, gate *effect.Gate, effectID string, step int64, key *effect.Key, fail bool) (Boundary, error) {
-	b, err := gate.Next(ctx)
-	if err != nil {
-		return Boundary{}, err
+// boundaryTargets names the object each pinned effect addresses.
+var boundaryTargets = map[string]effect.Key{
+	"readDatabase": {Namespace: "demo", Name: "db-1"},
+}
+
+// CheckBoundary requires a pending boundary to be an effect of process
+// database-reconcile and, when the effect addresses one declared object, to address
+// it. A mismatched boundary is left pending for the caller to release by
+// cancelling the invocation context.
+func CheckBoundary(b *effect.Boundary) error {
+	id := b.Call.Descriptor.ID
+	known := false
+	for _, o := range boundaryOutcomes {
+		if o.Effect == id {
+			known = true
+			break
+		}
 	}
-	if b.Call.Descriptor.ID != effectID {
-		return Boundary{}, fmt.Errorf("expected effect %s, got %s", effectID, b.Call.Descriptor.ID)
+	if !known {
+		return fmt.Errorf("effect %s is not an effect of process database-reconcile", id)
 	}
-	if key != nil && b.Call.Key != *key {
-		return Boundary{}, fmt.Errorf("effect %s: unexpected object key %+v", effectID, b.Call.Key)
+	if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
+		return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
 	}
+	return nil
+}
+
+// CompleteBoundary completes a pending boundary, injecting a transient
+// error instead of executing the call when inject is set, and names the
+// outcome the result classifies as.
+func CompleteBoundary(ctx context.Context, b *effect.Boundary, inject bool) (Boundary, error) {
 	var injected error
-	if fail {
+	if inject {
 		injected = gatingInjected
 	}
 	result, err := b.Complete(ctx, injected)
 	if err != nil {
 		return Boundary{}, err
 	}
-	if (result.Err != nil) != fail {
-		return Boundary{}, fmt.Errorf("effect %s: unexpected API outcome: %v", effectID, result.Err)
+	id := b.Call.Descriptor.ID
+	return Boundary{Effect: id, Outcome: boundaryOutcome(id, result.Err), Result: result}, nil
+}
+
+// boundaryOutcome classifies the error of a completed call of an effect by
+// the outcomes of the effect's summary: the success outcome for no error,
+// a classified outcome for the API errors the summary names, and the
+// transient outcome for every other error.
+func boundaryOutcome(effectID string, err error) string {
+	switch effectID {
+	case "readDatabase":
+		switch {
+		case err == nil:
+			return "found"
+		case apierrors.IsNotFound(err):
+			return "notFound"
+		}
+		return "error"
+	case "readInstance":
+		switch {
+		case err == nil:
+			return "found"
+		}
+		return ""
+	case "createInstance":
+		switch {
+		case err == nil:
+			return "created"
+		case apierrors.IsAlreadyExists(err):
+			return "alreadyExists"
+		}
+		return ""
 	}
-	return Boundary{Effect: effectID, Step: step, Result: result}, nil
+	return ""
 }

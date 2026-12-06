@@ -47,6 +47,9 @@ spec:
         mostRecentTime == nil || mostRecentTime.Before(*scheduledTimeForJob): newer
         mostRecentTime != nil: hasMostRecent
         '&metav1.Time{Time: *mostRecentTime}': lastRun
+      # The replay fills the clock with a fixed instant (ADR-0016): thirty
+      # seconds after the first scheduled run of the Job population.
+      replay: {clock: Clock, instant: "2026-01-01T00:00:30Z"}
       pure:
         - tutorial.kubebuilder.io/project/internal/controller.CronJobReconciler.Now
       # Statements the model does not read, with their results bound to the

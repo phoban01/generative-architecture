@@ -166,7 +166,9 @@ func TestInventoryRecordsListOptions(t *testing.T) {
 			list = &program.Nodes[i]
 		}
 	}
-	if list == nil || list.Options["namespace"] != "req.Namespace" || list.Options["fieldSelector"] != "ownerKey=req.Name" || len(list.Options) != 2 {
+	// The index key resolves to its constant value, so the replay can register
+	// the index on its client (ADR-0016).
+	if list == nil || list.Options["namespace"] != "req.Namespace" || list.Options["fieldSelector"] != "ownerKey=req.Name" || list.Options["indexKey"] != ".metadata.controller" || len(list.Options) != 3 {
 		t.Fatalf("list node %+v", list)
 	}
 	c = ir.Controller{ID: "limited", Package: "./cmd/arch/testdata/listing", Receiver: "Limited"}

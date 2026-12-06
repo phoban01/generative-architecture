@@ -264,6 +264,11 @@ func (inv *inventory) listOptions(args []ast.Expr) (map[string]string, error) {
 				return nil, goflow.NewDiagnostic(inv.fset, arg, "option", "MatchingFields must be a literal with one field")
 			}
 			out["fieldSelector"] = goflow.Code(kv.Key) + "=" + goflow.Code(kv.Value)
+			// The replay registers the index on the fake client by its key, so
+			// the key's constant value is kept beside its source.
+			if value, ok := constantString(inv.info, nil, kv.Key); ok {
+				out["indexKey"] = value
+			}
 		default:
 			return nil, goflow.NewDiagnostic(inv.fset, arg, "option", "unsupported List option; only InNamespace and MatchingFields are recorded")
 		}

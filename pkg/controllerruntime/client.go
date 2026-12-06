@@ -133,16 +133,22 @@ func (r *readerProxy) Get(ctx context.Context, key client.ObjectKey, obj client.
 func (r *readerProxy) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	options := &client.ListOptions{}
 	options.ApplyOptions(opts)
-	if !reflect.DeepEqual(*options, client.ListOptions{Namespace: options.Namespace, LabelSelector: options.LabelSelector}) {
-		return unsupported("List options other than the namespace and label selector")
+	if !reflect.DeepEqual(*options, client.ListOptions{Namespace: options.Namespace, LabelSelector: options.LabelSelector, FieldSelector: options.FieldSelector}) {
+		return unsupported("List options other than the namespace, label selector and field selector")
 	}
-	var recorded map[string]string
+	recorded := map[string]string{}
 	if options.LabelSelector != nil {
 		selector, err := equalitySelector(options.LabelSelector)
 		if err != nil {
 			return err
 		}
-		recorded = map[string]string{"labelSelector": selector}
+		recorded["labelSelector"] = selector
+	}
+	if options.FieldSelector != nil {
+		recorded["fieldSelector"] = options.FieldSelector.String()
+	}
+	if len(recorded) == 0 {
+		recorded = nil
 	}
 	gvk, err := r.o.gvkFor(list)
 	if err != nil {
@@ -331,13 +337,19 @@ func (c *clientProxy) DeleteAllOf(ctx context.Context, obj client.Object, opts .
 	if !reflect.DeepEqual(*options, client.DeleteAllOfOptions{ListOptions: client.ListOptions{Namespace: options.Namespace, LabelSelector: options.LabelSelector}}) {
 		return unsupported("DeleteAllOf options other than the namespace and label selector")
 	}
-	var recorded map[string]string
+	recorded := map[string]string{}
 	if options.LabelSelector != nil {
 		selector, err := equalitySelector(options.LabelSelector)
 		if err != nil {
 			return err
 		}
-		recorded = map[string]string{"labelSelector": selector}
+		recorded["labelSelector"] = selector
+	}
+	if options.FieldSelector != nil {
+		recorded["fieldSelector"] = options.FieldSelector.String()
+	}
+	if len(recorded) == 0 {
+		recorded = nil
 	}
 	gvk, err := c.o.gvkFor(obj)
 	if err != nil {

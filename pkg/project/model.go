@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/module"
 )
@@ -75,6 +76,19 @@ type Controller struct {
 	// as gofmt prints it, with the model expressions their result locals
 	// lower to (ADR-0013).
 	Outside []OutsideStatement `yaml:"outside,omitempty"`
+	// Replay configures the replay adapter (ADR-0016).
+	Replay *Replay `yaml:"replay,omitempty"`
+}
+
+// Replay configures the replay adapter of a controller (ADR-0016). Clock
+// names an exported field of the reconciler whose type is a clock
+// interface, one with a Now() time.Time method; the adapter fills it with
+// a clock that always reads Instant, an RFC 3339 time, so time-dependent
+// decisions are the same on every run. Without a clock the controller
+// reads the real time.
+type Replay struct {
+	Clock   string `yaml:"clock,omitempty"`
+	Instant string `yaml:"instant,omitempty"`
 }
 
 // ClientEffect names the effect of one client method. Call is the method's
@@ -222,6 +236,20 @@ func (s Spec) validateModel() error {
 				if !identifier.MatchString(local) || strings.TrimSpace(value) == "" {
 					return fmt.Errorf("%s: outside statement %q: result %q must be an identifier bound to an expression, got %q", at, o.Statement, local, value)
 				}
+			}
+		}
+		if r := c.Replay; r != nil {
+			if r.Clock == "" && r.Instant == "" {
+				return fmt.Errorf("%s: replay declares nothing; name a clock field and its instant", at)
+			}
+			if r.Clock != "" && !identifier.MatchString(r.Clock) {
+				return fmt.Errorf("%s: replay clock %q must be a field name", at, r.Clock)
+			}
+			if r.Clock == "" {
+				return fmt.Errorf("%s: replay instant needs a clock field to read it", at)
+			}
+			if _, err := time.Parse(time.RFC3339Nano, r.Instant); err != nil {
+				return fmt.Errorf("%s: replay instant %q must be an RFC 3339 time: %v", at, r.Instant, err)
 			}
 		}
 		for _, symbol := range c.Pure {

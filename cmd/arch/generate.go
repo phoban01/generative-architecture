@@ -86,6 +86,8 @@ type controllerOutput struct {
 	program goflow.Program
 	goTypes map[ir.GVK]goType
 	fields  []ir.Field
+	// clocks names the receiver fields a fixed clock can fill (ADR-0016).
+	clocks map[string]bool
 }
 
 // name is the controller's name in the runtime model and in the composed
@@ -238,7 +240,7 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 	if err != nil {
 		return controllerOutput{}, fmt.Errorf("controller %s: %w", c.ID, err)
 	}
-	out := controllerOutput{controller: c, decl: decl, spec: spec, effects: effects, program: *program, goTypes: x.goTypes, fields: receiverFields(l, c.Receiver)}
+	out := controllerOutput{controller: c, decl: decl, spec: spec, effects: effects, program: *program, goTypes: x.goTypes, fields: receiverFields(l, c.Receiver), clocks: clockFields(l, c.Receiver)}
 	if out.profile, err = cm.profile(); err != nil {
 		return controllerOutput{}, err
 	}

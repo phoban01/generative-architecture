@@ -861,3 +861,34 @@ func (x *extraction) bindings(c goflow.Callee, e clientEffect, r abstraction.Res
 	}
 	return goflow.Node{Kind: e.Operation, Effect: e.Effect, Consistency: e.Consistency, Bindings: b, Vectors: vectors}, nil
 }
+
+// clockFields names the exported fields of the receiver whose type is a
+// clock interface: an interface with a Now() time.Time method and no
+// other, which the replay adapter can fill with a fixed clock (ADR-0016).
+func clockFields(l goflow.Loaded, receiver string) map[string]bool {
+	out := map[string]bool{}
+	obj := l.Package.Types.Scope().Lookup(receiver)
+	if obj == nil {
+		return out
+	}
+	st, ok := types.Unalias(obj.Type().Underlying()).(*types.Struct)
+	if !ok {
+		return out
+	}
+	for i := 0; i < st.NumFields(); i++ {
+		f := st.Field(i)
+		iface, ok := types.Unalias(f.Type().Underlying()).(*types.Interface)
+		if !f.Exported() || !ok || iface.NumMethods() != 1 {
+			continue
+		}
+		m := iface.Method(0)
+		sig, ok := m.Type().(*types.Signature)
+		if m.Name() != "Now" || !ok || sig.Params().Len() != 0 || sig.Results().Len() != 1 {
+			continue
+		}
+		if types.TypeString(sig.Results().At(0).Type(), nil) == "time.Time" {
+			out[f.Name()] = true
+		}
+	}
+	return out
+}

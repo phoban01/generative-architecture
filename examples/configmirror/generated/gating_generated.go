@@ -8,76 +8,160 @@ import (
 	"fmt"
 
 	"github.com/phoban01/generative-architecture/pkg/effect"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
-
-// BoundarySteps is the number of effects of process configmirror-reconcile.
-const BoundarySteps = 3
 
 // Boundary is one completed effect boundary of process configmirror-reconcile.
 type Boundary struct {
-	// Effect is the effect the controller reached.
-	Effect string
-	// Step is the effect's position along the process, from 1.
-	Step int64
+	// Effect is the effect the controller reached; Outcome the outcome
+	// its result classifies as.
+	Effect  string
+	Outcome string
 	// Result is the completed call; Result.Err is set exactly when the
-	// event injected an error.
+	// call failed or an error was injected.
 	Result effect.Result
+}
+
+// BoundaryOutcome is one outcome of an effect of process configmirror-reconcile by the
+// event that names it. Inject is set for a transient outcome, which the
+// replay injects instead of executing the call.
+type BoundaryOutcome struct {
+	Event   string
+	Effect  string
+	Outcome string
+	Inject  bool
+}
+
+// boundaryOutcomes lists the boundary events of process configmirror-reconcile.
+var boundaryOutcomes = map[string]BoundaryOutcome{
+	"readSource_found":     {Event: "readSource_found", Effect: "readSource", Outcome: "found", Inject: false},
+	"readSource_notFound":  {Event: "readSource_notFound", Effect: "readSource", Outcome: "notFound", Inject: false},
+	"readSource_error":     {Event: "readSource_error", Effect: "readSource", Outcome: "error", Inject: true},
+	"readTarget_found":     {Event: "readTarget_found", Effect: "readTarget", Outcome: "found", Inject: false},
+	"readTarget_notFound":  {Event: "readTarget_notFound", Effect: "readTarget", Outcome: "notFound", Inject: false},
+	"readTarget_error":     {Event: "readTarget_error", Effect: "readTarget", Outcome: "error", Inject: true},
+	"writeTarget_ok":       {Event: "writeTarget_ok", Effect: "writeTarget", Outcome: "ok", Inject: false},
+	"writeTarget_conflict": {Event: "writeTarget_conflict", Effect: "writeTarget", Outcome: "conflict", Inject: false},
+	"writeTarget_notFound": {Event: "writeTarget_notFound", Effect: "writeTarget", Outcome: "notFound", Inject: false},
+	"writeTarget_error":    {Event: "writeTarget_error", Effect: "writeTarget", Outcome: "error", Inject: true},
+}
+
+// BoundaryOutcomes returns the boundary events of process configmirror-reconcile by name.
+func BoundaryOutcomes() map[string]BoundaryOutcome {
+	out := make(map[string]BoundaryOutcome, len(boundaryOutcomes))
+	for name, o := range boundaryOutcomes {
+		out[name] = o
+	}
+	return out
 }
 
 // ApplyBoundary completes the effect boundary of process configmirror-reconcile that event
 // names. It returns false when event names no boundary.
 func ApplyBoundary(ctx context.Context, gate *effect.Gate, event string) (Boundary, bool, error) {
-	switch event {
-	case "readSource_found":
-		b, err := gatingComplete(ctx, gate, "readSource", 1, &effect.Key{Namespace: "demo", Name: "source"}, false)
-		return b, true, err
-	case "readSource_error":
-		b, err := gatingComplete(ctx, gate, "readSource", 1, &effect.Key{Namespace: "demo", Name: "source"}, true)
-		return b, true, err
-	case "readTarget_found":
-		b, err := gatingComplete(ctx, gate, "readTarget", 2, &effect.Key{Namespace: "demo", Name: "copy"}, false)
-		return b, true, err
-	case "readTarget_error":
-		b, err := gatingComplete(ctx, gate, "readTarget", 2, &effect.Key{Namespace: "demo", Name: "copy"}, true)
-		return b, true, err
-	case "writeTarget_ok":
-		b, err := gatingComplete(ctx, gate, "writeTarget", 3, &effect.Key{Namespace: "demo", Name: "copy"}, false)
-		return b, true, err
-	case "writeTarget_error":
-		b, err := gatingComplete(ctx, gate, "writeTarget", 3, &effect.Key{Namespace: "demo", Name: "copy"}, true)
-		return b, true, err
+	o, ok := boundaryOutcomes[event]
+	if !ok {
+		return Boundary{}, false, nil
 	}
-	return Boundary{}, false, nil
+	b, err := gate.Next(ctx)
+	if err != nil {
+		return Boundary{}, true, err
+	}
+	if b.Call.Descriptor.ID != o.Effect {
+		return Boundary{}, true, fmt.Errorf("expected effect %s, got %s", o.Effect, b.Call.Descriptor.ID)
+	}
+	if err := CheckBoundary(b); err != nil {
+		return Boundary{}, true, err
+	}
+	done, err := CompleteBoundary(ctx, b, o.Inject)
+	if err != nil {
+		return Boundary{}, true, err
+	}
+	if done.Outcome != o.Outcome {
+		return Boundary{}, true, fmt.Errorf("effect %s: unexpected API outcome %s (%v); the event expects %s", o.Effect, done.Outcome, done.Result.Err, o.Outcome)
+	}
+	return done, true, nil
 }
 
 // gatingInjected is the transient error an error event injects.
 var gatingInjected = errors.New("injected transient error")
 
-// gatingComplete waits for the controller's next effect boundary, requires
-// it to be effectID on the expected object, completes it (injecting an error
-// when fail is set) and checks the outcome. A mismatched boundary is left
-// pending for the caller to release by cancelling the invocation context.
-func gatingComplete(ctx context.Context, gate *effect.Gate, effectID string, step int64, key *effect.Key, fail bool) (Boundary, error) {
-	b, err := gate.Next(ctx)
-	if err != nil {
-		return Boundary{}, err
+// boundaryTargets names the object each pinned effect addresses.
+var boundaryTargets = map[string]effect.Key{
+	"writeTarget": {Namespace: "demo", Name: "copy"},
+	"readTarget":  {Namespace: "demo", Name: "copy"},
+	"readSource":  {Namespace: "demo", Name: "source"},
+}
+
+// CheckBoundary requires a pending boundary to be an effect of process
+// configmirror-reconcile and, when the effect addresses one declared object, to address
+// it. A mismatched boundary is left pending for the caller to release by
+// cancelling the invocation context.
+func CheckBoundary(b *effect.Boundary) error {
+	id := b.Call.Descriptor.ID
+	known := false
+	for _, o := range boundaryOutcomes {
+		if o.Effect == id {
+			known = true
+			break
+		}
 	}
-	if b.Call.Descriptor.ID != effectID {
-		return Boundary{}, fmt.Errorf("expected effect %s, got %s", effectID, b.Call.Descriptor.ID)
+	if !known {
+		return fmt.Errorf("effect %s is not an effect of process configmirror-reconcile", id)
 	}
-	if key != nil && b.Call.Key != *key {
-		return Boundary{}, fmt.Errorf("effect %s: unexpected object key %+v", effectID, b.Call.Key)
+	if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
+		return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
 	}
+	return nil
+}
+
+// CompleteBoundary completes a pending boundary, injecting a transient
+// error instead of executing the call when inject is set, and names the
+// outcome the result classifies as.
+func CompleteBoundary(ctx context.Context, b *effect.Boundary, inject bool) (Boundary, error) {
 	var injected error
-	if fail {
+	if inject {
 		injected = gatingInjected
 	}
 	result, err := b.Complete(ctx, injected)
 	if err != nil {
 		return Boundary{}, err
 	}
-	if (result.Err != nil) != fail {
-		return Boundary{}, fmt.Errorf("effect %s: unexpected API outcome: %v", effectID, result.Err)
+	id := b.Call.Descriptor.ID
+	return Boundary{Effect: id, Outcome: boundaryOutcome(id, result.Err), Result: result}, nil
+}
+
+// boundaryOutcome classifies the error of a completed call of an effect by
+// the outcomes of the effect's summary: the success outcome for no error,
+// a classified outcome for the API errors the summary names, and the
+// transient outcome for every other error.
+func boundaryOutcome(effectID string, err error) string {
+	switch effectID {
+	case "writeTarget":
+		switch {
+		case err == nil:
+			return "ok"
+		case apierrors.IsConflict(err):
+			return "conflict"
+		case apierrors.IsNotFound(err):
+			return "notFound"
+		}
+		return "error"
+	case "readTarget":
+		switch {
+		case err == nil:
+			return "found"
+		case apierrors.IsNotFound(err):
+			return "notFound"
+		}
+		return "error"
+	case "readSource":
+		switch {
+		case err == nil:
+			return "found"
+		case apierrors.IsNotFound(err):
+			return "notFound"
+		}
+		return "error"
 	}
-	return Boundary{Effect: effectID, Step: step, Result: result}, nil
+	return ""
 }

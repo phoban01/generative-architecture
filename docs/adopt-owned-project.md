@@ -361,6 +361,10 @@ spec:
   binds to a boolean. An object result bound to an identity makes a create
   through it fan out over the objects the identity names. An unbound
   result is opaque, and a use of it needs a choice (ADR-0013).
+- `replay` names the reconciler field the replay fills with a fixed clock,
+  an exported interface field with a `Now() time.Time` method, and the
+  `instant` it returns, in RFC 3339. Decisions on the clock are the same
+  on every run, and the receipt records the instant (ADR-0016).
 - `initial` sets the initial value of each object's field.
 
 Write the properties the model must keep in the `constraints.yaml` that
@@ -431,6 +435,15 @@ arch --project examples/configmirror/project.yaml --out /tmp/configmirror render
   ```text
   replay passed (inventory mode): 40 traces, 2400 transitions, 0 findings
   ```
+
+  A controller with `choices` or `outside` statements takes its own path:
+  the replay schedules the trace's environment and runtime events and
+  checks that the model admits each client call, each result and each
+  projected state along the way. `replay.yaml` then counts the traces
+  the controller `pinned` and those it only `contained`, lists the
+  choice locals the run left `free`, and records the `clock` instant
+  (ADR-0016). The module must require the library for the adapter to
+  build; the upstream guide shows how.
 
 - `arch check --mutations mutations.yaml` also runs a `MutationSuite`: each
   mutation is applied as an overlay, the model is regenerated and sampled

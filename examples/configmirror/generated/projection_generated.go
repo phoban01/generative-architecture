@@ -84,3 +84,34 @@ func projectRead(ctx context.Context, reader client.Reader, gvk schema.GroupVers
 	}
 	return obj, true, nil
 }
+
+// projectIdentity is one abstraction object a list entry may name.
+type projectIdentity struct{ Namespace, Name, ID string }
+
+// projectIdentities projects the entries of a list field as the IDs of the
+// objects they name. An entry is an object reference, read by its name and
+// namespace, or a name; an entry no object has stays the name itself.
+func projectIdentities(items []any, ids []projectIdentity) []any {
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		name, namespace := "", ""
+		switch x := item.(type) {
+		case string:
+			name = x
+		case map[string]any:
+			name, _ = x["name"].(string)
+			namespace, _ = x["namespace"].(string)
+		default:
+			name = fmt.Sprint(item)
+		}
+		value := any(name)
+		for _, id := range ids {
+			if id.Name == name && (namespace == "" || id.Namespace == namespace) {
+				value = id.ID
+				break
+			}
+		}
+		out = append(out, value)
+	}
+	return out
+}

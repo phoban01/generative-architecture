@@ -25,10 +25,32 @@ type Projection struct {
 	// Equals. An absent value projects as false. Type must be bool.
 	Equals  string
 	Compare bool
+	// Identities lists the abstraction objects a list(string) field may
+	// name: each entry of the list, an object reference or a name, projects
+	// as the ID of the object with that name, or as the name itself when no
+	// object has it.
+	Identities []Identity
 	// Reader names the client.Reader parameter a reader projection reads
 	// the object through: ReaderAPI (the default when empty) or ReaderCache.
 	// Dynamic-client projections accept only the default.
 	Reader string
+}
+
+// Identity is one abstraction object a list entry may name.
+type Identity struct {
+	Key ir.ObjectRef
+	ID  string
+}
+
+// identities lists every object of the abstraction, for list projections.
+func identities(rs []abstraction.Resource) []Identity {
+	var out []Identity
+	for _, r := range rs {
+		for _, o := range r.Objects {
+			out = append(out, Identity{Key: ir.ObjectRef{GVK: r.GVK, Namespace: o.Namespace, Name: o.Name}, ID: o.ID})
+		}
+	}
+	return out
 }
 
 // Readers a generated reader projection takes.
@@ -57,7 +79,11 @@ func FromAbstraction(a abstraction.Abstraction) []Projection {
 			key := ir.ObjectRef{GVK: r.GVK, Namespace: o.Namespace, Name: o.Name}
 			out = append(out, Projection{State: abstraction.ExistsVariable(r.GVK.Kind, o.ID), Resource: r.GVK, Key: key, Type: abstraction.TypeBool})
 			for _, f := range r.Fields {
-				out = append(out, fieldProjection(r, o, key, f))
+				p := fieldProjection(r, o, key, f)
+				if f.Type == abstraction.TypeList {
+					p.Identities = identities(a.Spec.Resources)
+				}
+				out = append(out, p)
 			}
 		}
 	}
@@ -94,12 +120,17 @@ type projectedField struct {
 	// Compare, when set, is the Go string literal a predicate compares the
 	// value read to.
 	Compare string
+	// List is set for a list(string) field: the slice read at Path
+	// projects as the IDs of the objects its entries name.
+	List       bool
+	Identities []Identity
 }
 
 var accessors = map[string]struct{ read, zero string }{
 	abstraction.TypeString: {"NestedString", `""`},
 	abstraction.TypeBool:   {"NestedBool", "false"},
 	abstraction.TypeInt:    {"NestedInt64", "int64(0)"},
+	abstraction.TypeList:   {"NestedSlice", "[]any{}"},
 }
 
 func groupProjections(ps []Projection) ([]projectedObject, error) {
@@ -130,7 +161,7 @@ func groupProjections(ps []Projection) ([]projectedObject, error) {
 		}
 		acc, ok := accessors[p.Type]
 		if !ok {
-			return nil, fmt.Errorf("projection %s: unknown type %q; expected string, bool or int", p.State, p.Type)
+			return nil, fmt.Errorf("projection %s: unknown type %q; expected string, bool, int or list(string)", p.State, p.Type)
 		}
 		for _, elem := range p.JSONPath {
 			if elem == "" {
@@ -154,6 +185,12 @@ func groupProjections(ps []Projection) ([]projectedObject, error) {
 			continue
 		}
 		f := projectedField{State: p.State, Path: append([]string(nil), p.JSONPath...), Read: acc.read, Zero: acc.zero}
+		if p.Type == abstraction.TypeList {
+			if p.Compare {
+				return nil, fmt.Errorf("projection %s: a list is not a predicate", p.State)
+			}
+			f.List, f.Identities = true, append([]Identity(nil), p.Identities...)
+		}
 		if p.Compare {
 			if p.Type != abstraction.TypeBool {
 				return nil, fmt.Errorf("projection %s: a predicate must be bool, got %s", p.State, p.Type)
@@ -247,7 +284,7 @@ func Project(ctx context.Context, api dynamic.Interface, mapper meta.RESTMapper)
 			if v, ok, err := unstructured.{{.Read}}(obj.Object, {{path .Path}}); err != nil {
 				return nil, fmt.Errorf("%s: %w", {{q .State}}, err)
 			} else if ok {
-				state[{{q .State}}] = v{{if .Compare}} == {{.Compare}}{{end}}
+				state[{{q .State}}] = {{if .List}}projectIdentities(v, []projectIdentity{ {{- range .Identities}}{Namespace: {{q .Key.Namespace}}, Name: {{q .Key.Name}}, ID: {{q .ID}}}, {{end -}} }){{else}}v{{if .Compare}} == {{.Compare}}{{end}}{{end}}
 			}
 {{- end}}
 		}
@@ -281,5 +318,36 @@ func projectGet(ctx context.Context, api dynamic.Interface, mapper meta.RESTMapp
 		return nil, false, err
 	}
 	return obj, true, nil
+}
+
+// projectIdentity is one abstraction object a list entry may name.
+type projectIdentity struct{ Namespace, Name, ID string }
+
+// projectIdentities projects the entries of a list field as the IDs of the
+// objects they name. An entry is an object reference, read by its name and
+// namespace, or a name; an entry no object has stays the name itself.
+func projectIdentities(items []any, ids []projectIdentity) []any {
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		name, namespace := "", ""
+		switch x := item.(type) {
+		case string:
+			name = x
+		case map[string]any:
+			name, _ = x["name"].(string)
+			namespace, _ = x["namespace"].(string)
+		default:
+			name = fmt.Sprint(item)
+		}
+		value := any(name)
+		for _, id := range ids {
+			if id.Name == name && (namespace == "" || id.Namespace == namespace) {
+				value = id.ID
+				break
+			}
+		}
+		out = append(out, value)
+	}
+	return out
 }
 `

@@ -62,7 +62,6 @@ func TestGenerateReaderEnvironmentRejects(t *testing.T) {
 		changed, cached []string
 		want            string
 	}{
-		"nothing":            {nil, nil, "at least one"},
 		"unknown object":     {[]string{"db9"}, nil, "not an object"},
 		"no domain":          {[]string{"inst1"}, nil, "no declared field with a value domain"},
 		"changed twice":      {[]string{"db1", "db1"}, nil, "twice"},
@@ -132,5 +131,23 @@ func TestGenerateReaderValueEnvironment(t *testing.T) {
 		if got := adaptergen.ChangeValueEvent("source", literal, 2); got != want {
 			t.Errorf("ChangeValueEvent(source, %s, 2) = %s, want %s", literal, got, want)
 		}
+	}
+}
+
+// A controller that writes every object it reads leaves the environment
+// nothing to change: the file still defines ApplyEnvironment, which names
+// no event.
+func TestGenerateReaderEnvironmentWithoutEvents(t *testing.T) {
+	a, err := fixture.Abstraction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := adaptergen.GenerateReaderValueEnvironment(fixture.Package, a.Spec, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typecheck(t, src)
+	if !strings.Contains(string(src), "switch event {\n\t}\n\treturn false, nil") {
+		t.Fatalf("generated source:\n%s", src)
 	}
 }

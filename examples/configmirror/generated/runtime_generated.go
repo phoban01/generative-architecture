@@ -15,6 +15,7 @@ type RuntimeWorker interface {
 	Processing() bool
 	Retries() int64
 	Clock() (now, due int64)
+	Outcome() string
 	EnqueueLow()
 	Sync() error
 	Synced() bool
@@ -51,6 +52,24 @@ func ApplyRuntime(worker RuntimeWorker, event string) (bool, error) {
 		return true, worker.Fire()
 	}
 	return false, nil
+}
+
+// RuntimeFinish names the finish event of ConfigMirror for a result outcome the
+// worker reports. It returns false for an outcome no routed event ends.
+func RuntimeFinish(outcome string) (string, bool) {
+	switch outcome {
+	case "after":
+		return "finishAfter", true
+	case "error":
+		return "finishError", true
+	case "errorAfter":
+		return "finishErrorAfter", true
+	case "requeue":
+		return "finishRequeue", true
+	case "success":
+		return "finish", true
+	}
+	return "", false
 }
 
 // ProjectRuntime reads the worker's queue and clock under the model's

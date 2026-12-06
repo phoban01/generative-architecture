@@ -7,12 +7,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phoban01/generative-architecture/pkg/abstraction"
 	"github.com/phoban01/generative-architecture/pkg/adaptergen"
 	cr "github.com/phoban01/generative-architecture/pkg/controllerruntime"
 	"github.com/phoban01/generative-architecture/pkg/goflow"
 	"github.com/phoban01/generative-architecture/pkg/ir"
+	"github.com/phoban01/generative-architecture/pkg/model"
 	"github.com/phoban01/generative-architecture/pkg/summaries"
 )
 
@@ -46,9 +48,6 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		if n.Kind == goflow.KindEffect {
 			return nil, "a controller with external effects needs the interface gate the replay does not generate yet (ARCH-13)", nil
 		}
-	}
-	if len(o.decl.Choices) > 0 || len(o.decl.Outside) > 0 {
-		return nil, "a controller with choices or outside statements reads values the replay does not inject yet (ADR-0012, ADR-0013)", nil
 	}
 	objects := objectsOf(*gen.abs)
 	cached, written, read, listed := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -123,12 +122,7 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 			return nil, "", fmt.Errorf("effect %s: %w", e.id, err)
 		}
 		for _, out := range s.Outcomes {
-			switch out.Error {
-			case "":
-				events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id})
-			case summaries.ErrorTransient:
-				events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id, Error: true})
-			}
+			events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id, Outcome: out.Name, Class: out.Error})
 		}
 		if e.object.Name != "" {
 			targets[e.id] = ir.ObjectRef{Namespace: e.object.Namespace, Name: e.object.Name}
@@ -161,6 +155,11 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		return nil, reason, err
 	}
 	main.Key = ir.ObjectRef{Namespace: key.Namespace, Name: key.Name}
+	// A model with choices replays contained (ADR-0016): the trace
+	// schedules the environment and the controller takes its own path.
+	main.Contained = hasChoices(*gen.spec)
+	main.Begin = eventBegin
+	main.Finish = []string{eventFinish, eventFinishError, eventFinishRequeue, eventFinishAfter, eventFinishErrorAfter}
 	if main.Queue, err = o.profile.QueueOf(o.profile.Controllers[0]); err != nil {
 		return nil, "", err
 	}
@@ -177,6 +176,36 @@ func (gen generated) replayMain(o controllerOutput, cached, listed map[string]bo
 	var r adaptergen.ReplayMain
 	r.Reconciler.Import, r.Reconciler.Name = o.controller.Package, o.controller.Receiver
 	r.RetryTicks = o.decl.RetryTicks
+	// A List with a field selector lists the objects the key owns; the
+	// client needs the index the controller registers at setup.
+	indexed := map[ir.GVK]bool{}
+	for _, n := range o.program.Nodes {
+		key := n.Options["indexKey"]
+		if n.Kind != ir.OpList || key == "" {
+			continue
+		}
+		res, ok := resourceByKind(*gen.abs, n.Bindings["$resource"])
+		if !ok {
+			return r, "", fmt.Errorf("list %s: %s is not an abstracted resource", n.Effect, n.Bindings["$resource"])
+		}
+		if indexed[res.GVK] {
+			continue
+		}
+		indexed[res.GVK] = true
+		keyObject, found := objectByID(*gen.abs, o.decl.Key)
+		if !found {
+			return r, "", fmt.Errorf("key %s is not an abstracted object", o.decl.Key)
+		}
+		kind := ""
+		for _, kr := range gen.abs.Spec.Resources {
+			for _, ko := range kr.Objects {
+				if ko.ID == keyObject.ID {
+					kind = kr.GVK.Kind
+				}
+			}
+		}
+		r.Indexes = append(r.Indexes, adaptergen.ReplayIndex{Resource: res.GVK, Field: key, OwnerKind: kind})
+	}
 	for _, res := range gen.abs.Spec.Resources {
 		t, ok := o.goTypes[res.GVK]
 		if !ok {
@@ -202,7 +231,23 @@ func (gen generated) replayMain(o controllerOutput, cached, listed map[string]bo
 			r.Objects = append(r.Objects, fixture)
 		}
 	}
+	clock := ""
+	if o.decl.Replay != nil && o.decl.Replay.Clock != "" {
+		clock = o.decl.Replay.Clock
+		if !o.clocks[clock] {
+			return r, fmt.Sprintf("replay clock %s is not an exported field of %s with a clock interface type (Now() time.Time)", clock, o.controller.Receiver), nil
+		}
+		instant, err := time.Parse(time.RFC3339Nano, o.decl.Replay.Instant)
+		if err != nil {
+			return r, "", fmt.Errorf("replay instant: %w", err)
+		}
+		r.Clock = instant
+	}
 	for _, f := range o.fields {
+		if f.Name == clock {
+			r.Reconciler.Fields = append(r.Reconciler.Fields, adaptergen.ReplayField{Name: f.Name, Kind: adaptergen.ReplayClock})
+			continue
+		}
 		kind, ok := adapterTypes[f.Type]
 		if !ok {
 			return r, fmt.Sprintf("field %s of %s has type %s, which the adapter cannot supply", f.Name, o.controller.Receiver, f.Type), nil
@@ -277,4 +322,15 @@ func (gen generated) writeAdapter(out string) ([]string, string, error) {
 		written = append(written, filepath.ToSlash(filepath.Join(adapterDir, name)))
 	}
 	return written, "", nil
+}
+
+// hasChoices reports whether the model lets the environment choose a
+// local: it has a choose_<local>_<k> action (ADR-0012).
+func hasChoices(spec model.Spec) bool {
+	for _, a := range spec.Actions {
+		if strings.HasPrefix(a.Name, "choose_") {
+			return true
+		}
+	}
+	return false
 }

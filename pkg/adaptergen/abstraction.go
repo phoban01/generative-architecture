@@ -51,6 +51,9 @@ func FromSpec(spec abstraction.Spec, cached ...string) ([]Projection, error) {
 						return nil, fmt.Errorf("field %s: equals %s is not a string literal", f.Key(), f.Equals)
 					}
 					p := fieldProjection(r, o, key, f)
+					if f.Type == abstraction.TypeList {
+						p.Identities = identities(spec.Resources)
+					}
 					p.State, p.Reader = name(p.State), reader
 					out = append(out, p)
 				}
@@ -140,7 +143,7 @@ func Project(ctx context.Context, api client.Reader{{if .Cached}}, cache client.
 			if v, ok, err := unstructured.{{.Read}}(obj.Object, {{path .Path}}); err != nil {
 				return nil, fmt.Errorf("%s: %w", {{q .State}}, err)
 			} else if ok {
-				state[{{q .State}}] = v{{if .Compare}} == {{.Compare}}{{end}}
+				state[{{q .State}}] = {{if .List}}projectIdentities(v, []projectIdentity{ {{- range .Identities}}{Namespace: {{q .Key.Namespace}}, Name: {{q .Key.Name}}, ID: {{q .ID}}}, {{end -}} }){{else}}v{{if .Compare}} == {{.Compare}}{{end}}{{end}}
 			}
 {{- end}}
 		}
@@ -163,6 +166,37 @@ func projectRead(ctx context.Context, reader client.Reader, gvk schema.GroupVers
 		return nil, false, fmt.Errorf("%s %s/%s: %w", gvk.Kind, namespace, name, err)
 	}
 	return obj, true, nil
+}
+
+// projectIdentity is one abstraction object a list entry may name.
+type projectIdentity struct{ Namespace, Name, ID string }
+
+// projectIdentities projects the entries of a list field as the IDs of the
+// objects they name. An entry is an object reference, read by its name and
+// namespace, or a name; an entry no object has stays the name itself.
+func projectIdentities(items []any, ids []projectIdentity) []any {
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		name, namespace := "", ""
+		switch x := item.(type) {
+		case string:
+			name = x
+		case map[string]any:
+			name, _ = x["name"].(string)
+			namespace, _ = x["namespace"].(string)
+		default:
+			name = fmt.Sprint(item)
+		}
+		value := any(name)
+		for _, id := range ids {
+			if id.Name == name && (namespace == "" || id.Namespace == namespace) {
+				value = id.ID
+				break
+			}
+		}
+		out = append(out, value)
+	}
+	return out
 }
 `
 
@@ -355,9 +389,6 @@ func GenerateReaderValueEnvironment(pkg string, spec abstraction.Spec, changed, 
 func readerEnvironment(pkg string, spec abstraction.Spec, changed, cached []string, perValue bool) ([]byte, error) {
 	if err := validPackage(pkg); err != nil {
 		return nil, err
-	}
-	if len(changed) == 0 && len(cached) == 0 {
-		return nil, fmt.Errorf("at least one changed or cached object is required")
 	}
 	seen := map[string]bool{}
 	var changes []changedObject

@@ -41,6 +41,9 @@ decision a controller takes on time is a choice the environment makes.
    `arch generate` says so and generates no adapter. A later increment may
    inject a clock through the controller's `Clock` field and derive its
    value from the chosen decisions.
+   Closed by ADR-0016 on 2026-12-06: the replay fixes the clock through
+   `replay.clock` and checks the path the controller takes for
+   containment in the model instead of deriving the clock from it.
 
 ## Consequences
 
