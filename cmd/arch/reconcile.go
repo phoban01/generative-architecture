@@ -6,7 +6,9 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/project"
 	"github.com/phoban01/generative-architecture/pkg/summaries"
+	"go.yaml.in/yaml/v3"
 )
 
 // This file lowers a reconciler's Reconcile method with the typed frontend.
@@ -891,4 +894,172 @@ func clockFields(l goflow.Loaded, receiver string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// gateField is a reconciler field a replay gate fills (ADR-0016): it holds
+// a Go interface, or a function returning one, among whose methods are
+// declared external effects.
+type gateField struct {
+	name  string
+	typ   types.Type
+	iface *types.Named
+}
+
+// gateFields finds the fields of the reconciler's receiver the replay can
+// gate, in declaration order, and the external effects no field reaches,
+// by effect id with the reason. Unexported fields count: the inject
+// function the replay generates into the receiver's package sets them.
+func gateFields(l goflow.Loaded, receiver string, externals []ir.Effect) ([]gateField, map[string]string) {
+	unobserved := map[string]string{}
+	var out []gateField
+	claimed := map[string]bool{}
+	if obj := l.Package.Types.Scope().Lookup(receiver); obj != nil {
+		if st, ok := types.Unalias(obj.Type().Underlying()).(*types.Struct); ok {
+			for i := 0; i < st.NumFields(); i++ {
+				f := st.Field(i)
+				iface := interfaceOf(f.Type())
+				if iface == nil {
+					continue
+				}
+				hit := false
+				for _, e := range externals {
+					if e.Target == nil || e.Target.Package != iface.Obj().Pkg().Path() || e.Target.Receiver != iface.Obj().Name() || !hasMethod(iface, e.Target.Func) {
+						continue
+					}
+					claimed[e.ID], hit = true, true
+				}
+				if hit {
+					out = append(out, gateField{name: f.Name(), typ: f.Type(), iface: iface})
+				}
+			}
+		}
+	}
+	for _, e := range externals {
+		if e.Target != nil && !claimed[e.ID] {
+			unobserved[e.ID] = fmt.Sprintf("no field of %s holds %s.%s or a function returning it", receiver, e.Target.Package, e.Target.Receiver)
+		}
+	}
+	return out, unobserved
+}
+
+// interfaceOf returns the named interface t holds: t itself, or the one
+// result of a function type t. Nil otherwise.
+func interfaceOf(t types.Type) *types.Named {
+	t = types.Unalias(t)
+	if sig, ok := t.(*types.Signature); ok {
+		if sig.Results().Len() != 1 {
+			return nil
+		}
+		t = types.Unalias(sig.Results().At(0).Type())
+	}
+	named, ok := t.(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return nil
+	}
+	if _, ok := named.Underlying().(*types.Interface); !ok {
+		return nil
+	}
+	return named
+}
+
+// hasMethod reports whether the interface declares the method.
+func hasMethod(iface *types.Named, method string) bool {
+	it := iface.Underlying().(*types.Interface)
+	for i := 0; i < it.NumMethods(); i++ {
+		if it.Method(i).Name() == method {
+			return true
+		}
+	}
+	return false
+}
+
+// scalarFields names the exported receiver fields of a basic type, such as
+// a flag or a duration: configuration the replay leaves at its zero value.
+func scalarFields(l goflow.Loaded, receiver string) map[string]bool {
+	out := map[string]bool{}
+	obj := l.Package.Types.Scope().Lookup(receiver)
+	if obj == nil {
+		return out
+	}
+	st, ok := types.Unalias(obj.Type().Underlying()).(*types.Struct)
+	if !ok {
+		return out
+	}
+	for i := 0; i < st.NumFields(); i++ {
+		f := st.Field(i)
+		if _, basic := f.Type().Underlying().(*types.Basic); basic && f.Exported() {
+			out[f.Name()] = true
+		}
+	}
+	return out
+}
+
+// passthroughTypes resolves the controller's passthrough declarations
+// (ADR-0016): each Go type must be a struct the reconciler's package
+// imports, with its list type, and a kind of the catalog, which gives its
+// group and version. Each manifest must be of that kind. It returns the
+// reason when a declaration cannot be resolved.
+func passthroughTypes(l goflow.Loaded, decl project.Controller, cat *catalog.Catalog, dir string) ([]adaptergen.ReplayPassthrough, string, error) {
+	if decl.Replay == nil {
+		return nil, "", nil
+	}
+	var out []adaptergen.ReplayPassthrough
+	for _, p := range decl.Replay.Passthrough {
+		dot := strings.LastIndex(p.Type, ".")
+		path, name := p.Type[:dot], p.Type[dot+1:]
+		var pkg *types.Package
+		if l.Package.Types.Path() == path {
+			pkg = l.Package.Types
+		}
+		for _, imp := range l.Package.Types.Imports() {
+			if imp.Path() == path {
+				pkg = imp
+			}
+		}
+		if pkg == nil {
+			return nil, fmt.Sprintf("replay passthrough %s: the reconciler's package does not import %s", p.Type, path), nil
+		}
+		for _, n := range []string{name, name + "List"} {
+			obj, ok := pkg.Scope().Lookup(n).(*types.TypeName)
+			if !ok {
+				return nil, fmt.Sprintf("replay passthrough %s: %s declares no type %s", p.Type, path, n), nil
+			}
+			if _, ok := obj.Type().Underlying().(*types.Struct); !ok {
+				return nil, fmt.Sprintf("replay passthrough %s: %s is not a struct", p.Type, n), nil
+			}
+		}
+		var gvk ir.GVK
+		for _, e := range cat.Entries() {
+			if e.GVK.Kind == name && (gvk.Kind == "" || e.Storage) {
+				gvk = e.GVK
+			}
+		}
+		if gvk.Kind == "" {
+			return nil, fmt.Sprintf("replay passthrough %s: the catalog has no kind %s", p.Type, name), nil
+		}
+		pt := adaptergen.ReplayPassthrough{Import: path, Name: name, Resource: gvk}
+		for _, file := range p.Objects {
+			b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
+			if err != nil {
+				return nil, "", fmt.Errorf("replay passthrough %s: %w", p.Type, err)
+			}
+			var head struct {
+				APIVersion string `yaml:"apiVersion"`
+				Kind       string `yaml:"kind"`
+			}
+			if err := yaml.Unmarshal(b, &head); err != nil {
+				return nil, "", fmt.Errorf("replay passthrough %s: %s: %w", p.Type, file, err)
+			}
+			want := gvk.Version
+			if gvk.Group != "" {
+				want = gvk.Group + "/" + gvk.Version
+			}
+			if head.APIVersion != want || head.Kind != name {
+				return nil, fmt.Sprintf("replay passthrough %s: %s is a %s %s, not a %s %s", p.Type, file, head.APIVersion, head.Kind, want, name), nil
+			}
+			pt.Objects = append(pt.Objects, string(b))
+		}
+		out = append(out, pt)
+	}
+	return out, "", nil
 }

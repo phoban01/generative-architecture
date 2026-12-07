@@ -22,7 +22,7 @@ func TestGenerateReaderEnvironment(t *testing.T) {
 	golden(t, "reader_environment", src)
 	p := typecheck(t, src)
 	params, results := signature(t, p, "ApplyEnvironment")
-	wantParams := []string{"context.Context", "sigs.k8s.io/controller-runtime/pkg/client.Client", "sigs.k8s.io/controller-runtime/pkg/client.Client", "string"}
+	wantParams := []string{"context.Context", "sigs.k8s.io/controller-runtime/pkg/client.Client", "*github.com/phoban01/generative-architecture/pkg/replaycache.Cache", "string"}
 	if !reflect.DeepEqual(params, wantParams) {
 		t.Errorf("ApplyEnvironment takes %v, want %v", params, wantParams)
 	}
@@ -36,7 +36,7 @@ func TestGenerateReaderEnvironment(t *testing.T) {
 		// The zero value is left out of the cycle.
 		`environmentCycle(obj, []any{"db-1.internal"}, "status", "endpoint")`,
 		`case "deliverCache":`,
-		`environmentCopy(live, cached, "spec", "databaseName")`,
+		`cache.Deliver(live)`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("generated source lacks %q", want)

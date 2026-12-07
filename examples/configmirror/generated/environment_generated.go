@@ -5,16 +5,18 @@ package generated
 import (
 	"context"
 	"fmt"
-
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/phoban01/generative-architecture/pkg/replaycache"
 )
 
 // ApplyEnvironment performs the environment action named event: a change
 // the environment, not the controller, makes between replay steps. It
 // returns false when event names no environment action.
-func ApplyEnvironment(ctx context.Context, api client.Client, cache client.Client, event string) (bool, error) {
+func ApplyEnvironment(ctx context.Context, api client.Client, cache *replaycache.Cache, event string) (bool, error) {
 	switch event {
 	case "changeSource_a":
 		// set v1/ConfigMap demo/source at "data", "value" to "a"
@@ -47,21 +49,19 @@ func ApplyEnvironment(ctx context.Context, api client.Client, cache client.Clien
 		}
 		return true, api.Update(ctx, obj)
 	case "deliverCache":
-		// deliver v1/ConfigMap demo/source to the cache
+		// deliver v1/ConfigMap demo/source to the cache as the API holds it, or evict it
+		// when the API no longer holds it
 		{
 			live, err := environmentRead(ctx, api, schema.GroupVersionKind{Group: "", Version: "v1", Kind: "ConfigMap"}, "demo", "source")
-			if err != nil {
+			switch {
+			case apierrors.IsNotFound(err):
+				cache.Evict(schema.GroupVersionKind{Group: "", Version: "v1", Kind: "ConfigMap"}, "demo", "source")
+			case err != nil:
 				return true, err
-			}
-			cached, err := environmentRead(ctx, cache, schema.GroupVersionKind{Group: "", Version: "v1", Kind: "ConfigMap"}, "demo", "source")
-			if err != nil {
-				return true, err
-			}
-			if err := environmentCopy(live, cached, "data", "value"); err != nil {
-				return true, err
-			}
-			if err := cache.Update(ctx, cached); err != nil {
-				return true, err
+			default:
+				if err := cache.Deliver(live); err != nil {
+					return true, err
+				}
 			}
 		}
 		return true, nil
@@ -77,18 +77,4 @@ func environmentRead(ctx context.Context, reader client.Reader, gvk schema.Group
 		return nil, fmt.Errorf("%s %s/%s: %w", gvk.Kind, namespace, name, err)
 	}
 	return obj, nil
-}
-
-// environmentCopy copies the field at path from one object to another,
-// removing it from the target when the source does not set it.
-func environmentCopy(from, to *unstructured.Unstructured, path ...string) error {
-	v, found, err := unstructured.NestedFieldCopy(from.Object, path...)
-	if err != nil {
-		return err
-	}
-	if !found {
-		unstructured.RemoveNestedField(to.Object, path...)
-		return nil
-	}
-	return unstructured.SetNestedField(to.Object, v, path...)
 }

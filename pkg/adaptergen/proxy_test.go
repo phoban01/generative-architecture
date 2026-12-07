@@ -102,3 +102,35 @@ func TestGenerateInterfaceProxyInOwnPackage(t *testing.T) {
 		t.Fatalf("own-package proxy qualifies its interface:\n%s", text)
 	}
 }
+
+// A stub implements the whole interface with methods that return zero
+// values, so a proxy over it performs nothing when a call is released.
+func TestGenerateInterfaceStub(t *testing.T) {
+	iface, err := fixture.ProvisionerType()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := adaptergen.GenerateInterfaceStub(fixture.Package, iface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "stub", src)
+	p := typecheck(t, src)
+	assertNoModelState(t, p)
+	stub, ok := p.Types.Scope().Lookup("ProvisionerStub").(*types.TypeName)
+	if !ok {
+		t.Fatal("generated source defines no ProvisionerStub")
+	}
+	ms := types.NewMethodSet(stub.Type())
+	for _, m := range []string{"Provision", "Deprovision", "Status", "Tag"} {
+		if ms.Lookup(nil, m) == nil {
+			t.Errorf("%s is not a method of the stub", m)
+		}
+	}
+	text := string(src)
+	for _, want := range []string{"var _ fixture.Provisioner = ProvisionerStub{}", "func (ProvisionerStub) Tag(a0 string, a1 ...string) {"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("generated stub lacks %q", want)
+		}
+	}
+}

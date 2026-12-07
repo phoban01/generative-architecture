@@ -48,6 +48,19 @@ func TestValidateModelDeclarations(t *testing.T) {
 			s.Controllers[0].Effects = append(s.Controllers[0].Effects, s.Controllers[0].Effects[0])
 		}, "declared twice"},
 		"negative max ticks": {func(s *Spec) { s.Runtime.MaxTicks = -1 }, "positive"},
+		"empty replay":       {func(s *Spec) { s.Controllers[0].Replay = &Replay{} }, "declares nothing"},
+		"instant without clock": {func(s *Spec) {
+			s.Controllers[0].Replay = &Replay{Instant: "2026-01-01T00:00:00Z"}
+		}, "needs a clock field"},
+		"bad instant": {func(s *Spec) {
+			s.Controllers[0].Replay = &Replay{Clock: "Clock", Instant: "yesterday"}
+		}, "RFC 3339"},
+		"passthrough without package": {func(s *Spec) {
+			s.Controllers[0].Replay = &Replay{Passthrough: []Passthrough{{Type: "Secret"}}}
+		}, "<import path>.<Name>"},
+		"passthrough bad path": {func(s *Spec) {
+			s.Controllers[0].Replay = &Replay{Passthrough: []Passthrough{{Type: "k8s.io/api/core/v1 .Secret"}}}
+		}, "passthrough type"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

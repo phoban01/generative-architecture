@@ -85,10 +85,23 @@ type Controller struct {
 // interface, one with a Now() time.Time method; the adapter fills it with
 // a clock that always reads Instant, an RFC 3339 time, so time-dependent
 // decisions are the same on every run. Without a clock the controller
-// reads the real time.
+// reads the real time. Passthrough lists the kinds the controller reads
+// that the model does not abstract, such as a credential its libraries
+// resolve: the adapter's client serves them from declared manifests
+// without observing the reads, and refuses a write to them.
 type Replay struct {
-	Clock   string `yaml:"clock,omitempty"`
-	Instant string `yaml:"instant,omitempty"`
+	Clock       string        `yaml:"clock,omitempty"`
+	Instant     string        `yaml:"instant,omitempty"`
+	Passthrough []Passthrough `yaml:"passthrough,omitempty"`
+}
+
+// Passthrough is one kind the replay serves outside the model. Type is
+// the Go type of the kind, <import path>.<Name>, which the reconciler's
+// package imports; Objects are YAML manifests of that kind, relative to
+// the project document, that exist before the replay.
+type Passthrough struct {
+	Type    string   `yaml:"type"`
+	Objects []string `yaml:"objects,omitempty"`
 }
 
 // ClientEffect names the effect of one client method. Call is the method's
@@ -239,17 +252,26 @@ func (s Spec) validateModel() error {
 			}
 		}
 		if r := c.Replay; r != nil {
-			if r.Clock == "" && r.Instant == "" {
-				return fmt.Errorf("%s: replay declares nothing; name a clock field and its instant", at)
+			if r.Clock == "" && r.Instant == "" && len(r.Passthrough) == 0 {
+				return fmt.Errorf("%s: replay declares nothing; name a clock field and its instant, or a passthrough kind", at)
 			}
 			if r.Clock != "" && !identifier.MatchString(r.Clock) {
 				return fmt.Errorf("%s: replay clock %q must be a field name", at, r.Clock)
 			}
-			if r.Clock == "" {
+			if r.Clock == "" && r.Instant != "" {
 				return fmt.Errorf("%s: replay instant needs a clock field to read it", at)
 			}
-			if _, err := time.Parse(time.RFC3339Nano, r.Instant); err != nil {
+			if _, err := time.Parse(time.RFC3339Nano, r.Instant); r.Clock != "" && err != nil {
 				return fmt.Errorf("%s: replay instant %q must be an RFC 3339 time: %v", at, r.Instant, err)
+			}
+			for _, p := range r.Passthrough {
+				dot := strings.LastIndex(p.Type, ".")
+				if dot <= 0 || dot == len(p.Type)-1 || strings.Contains(p.Type[dot+1:], "/") || !identifier.MatchString(p.Type[dot+1:]) {
+					return fmt.Errorf("%s: replay passthrough type %q must be <import path>.<Name>", at, p.Type)
+				}
+				if err := module.CheckImportPath(p.Type[:dot]); err != nil {
+					return fmt.Errorf("%s: replay passthrough type %q: %w", at, p.Type, err)
+				}
 			}
 		}
 		for _, symbol := range c.Pure {

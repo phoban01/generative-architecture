@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/goflow"
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/model"
+	"github.com/phoban01/generative-architecture/pkg/project"
 	"github.com/phoban01/generative-architecture/pkg/summaries"
 )
 
@@ -33,6 +35,7 @@ var adapterTypes = map[string]string{
 	"sigs.k8s.io/controller-runtime/pkg/client.Reader": adaptergen.ReplayReader,
 	"*k8s.io/apimachinery/pkg/runtime.Scheme":          adaptergen.ReplayScheme,
 	objectKeyType: adaptergen.ReplayKey,
+	"k8s.io/client-go/tools/record.EventRecorder": adaptergen.ReplayRecorder,
 }
 
 // replayAdapter builds the replay adapter of a model of one controller:
@@ -44,21 +47,23 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		return nil, "a replay adapter covers a model of one controller without boundaries", nil
 	}
 	o := gen.controllers[0]
-	for _, n := range o.program.Nodes {
-		if n.Kind == goflow.KindEffect {
-			return nil, "a controller with external effects needs the interface gate the replay does not generate yet (ARCH-13)", nil
-		}
-	}
 	objects := objectsOf(*gen.abs)
 	cached, written, read, listed := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	type effectNode struct {
 		id, name, operation, consistency string
+		external                         bool
 		object                           abstraction.Object
 	}
 	var effects []effectNode
 	names := o.process.EffectActions()
 	for _, n := range o.program.Nodes {
 		if n.Effect == "" {
+			continue
+		}
+		if n.Kind == goflow.KindEffect {
+			// An external effect: its outcomes are declared (ARCH-13) and
+			// the gate of its interface completes it (ADR-0016).
+			effects = append(effects, effectNode{id: n.Effect, name: names[strconv.Itoa(n.ID)], external: true})
 			continue
 		}
 		obj, ok := objects[n.Bindings["$exists"]]
@@ -92,6 +97,17 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		effects = append(effects, effectNode{id: n.Effect, name: names[strconv.Itoa(n.ID)], operation: n.Kind, consistency: n.Consistency, object: obj.object})
 	}
 	sort.Slice(effects, func(i, j int) bool { return effects[i].name < effects[j].name })
+	for _, e := range effects {
+		// A Cluster API helper shape (ADR-0015) is one effect of the model
+		// but several client calls, or none, of the implementation: the
+		// owner read performs no call without an owner reference, the pause
+		// check patches only when the condition differs, and the patch
+		// helper sends the object and its status in separate requests. The
+		// client proxy observes single calls, so it cannot complete them.
+		if project.Shapes[e.operation] || e.operation == summaries.ShapeMergePatch {
+			return nil, fmt.Sprintf("effect %s has shape %s, which the replay cannot observe as one client call (ADR-0015)", e.id, e.operation), nil
+		}
+	}
 	var changed, cachedIDs []string
 	for _, id := range sortedObjectIDs(*gen.abs) {
 		if read[id] && !written[id] {
@@ -117,6 +133,25 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 	var events []adaptergen.BoundaryEvent
 	targets := map[string]ir.ObjectRef{}
 	for _, e := range effects {
+		if e.external {
+			var declared *ir.Effect
+			for i := range o.irEffects {
+				if o.irEffects[i].ID == e.id {
+					declared = &o.irEffects[i]
+				}
+			}
+			if declared == nil {
+				return nil, "", fmt.Errorf("external effect %s is not declared", e.id)
+			}
+			for _, out := range declared.Outcomes {
+				class := ""
+				if out.Error {
+					class = "transient"
+				}
+				events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id, Outcome: out.Name, Class: class})
+			}
+			continue
+		}
 		s, err := library.Lookup(e.operation, e.consistency)
 		if err != nil {
 			return nil, "", fmt.Errorf("effect %s: %w", e.id, err)
@@ -155,6 +190,25 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		return nil, reason, err
 	}
 	main.Key = ir.ObjectRef{Namespace: key.Namespace, Name: key.Name}
+	// External effects route through the gates of the interfaces the
+	// reconciler holds; the effects no gate reaches stay unobserved, and
+	// the kinds the model does not abstract pass through (ADR-0016).
+	gates, extra, reason, err := gen.gateFiles(o, pkg)
+	if err != nil || reason != "" {
+		return nil, reason, err
+	}
+	main.Gates = gates
+	for name, b := range extra {
+		files[name] = b
+	}
+	for id := range o.unobserved {
+		main.Unobserved = append(main.Unobserved, id)
+	}
+	sort.Strings(main.Unobserved)
+	if o.passthroughReason != "" {
+		return nil, o.passthroughReason, nil
+	}
+	main.Passthrough = o.passthrough
 	// A model with choices replays contained (ADR-0016): the trace
 	// schedules the environment and the controller takes its own path.
 	main.Contained = hasChoices(*gen.spec)
@@ -243,7 +297,19 @@ func (gen generated) replayMain(o controllerOutput, cached, listed map[string]bo
 		}
 		r.Clock = instant
 	}
+	gated := map[string]bool{}
+	for _, g := range o.gates {
+		gated[g.name] = true
+	}
 	for _, f := range o.fields {
+		if gated[f.Name] {
+			// A gate fills it (ADR-0016).
+			continue
+		}
+		if o.scalars[f.Name] {
+			// Configuration the replay leaves at its zero value.
+			continue
+		}
 		if f.Name == clock {
 			r.Reconciler.Fields = append(r.Reconciler.Fields, adaptergen.ReplayField{Name: f.Name, Kind: adaptergen.ReplayClock})
 			continue
@@ -316,7 +382,11 @@ func (gen generated) writeAdapter(out string) ([]string, string, error) {
 	sort.Strings(names)
 	var written []string
 	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(dir, name), files[name], 0o644); err != nil {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, "", err
+		}
+		if err := os.WriteFile(path, files[name], 0o644); err != nil {
 			return nil, "", err
 		}
 		written = append(written, filepath.ToSlash(filepath.Join(adapterDir, name)))
@@ -333,4 +403,65 @@ func hasChoices(spec model.Spec) bool {
 		}
 	}
 	return false
+}
+
+// adapterOverlayDir is the directory under adapter/ whose files the replay
+// adds to the project's packages by their path under the module root,
+// such as the inject function of the reconciler's package.
+const adapterOverlayDir = "overlay"
+
+// injectFile is the generated file that sets the gated fields.
+const injectFile = "archreplay_inject_generated.go"
+
+// gateFiles generates the proxy and the stub of every interface a gate
+// fills, in package pkg, and the inject function of the reconciler's
+// package, by file name. It returns the gates in field order.
+func (gen generated) gateFiles(o controllerOutput, pkg string) ([]adaptergen.ReplayGate, map[string][]byte, string, error) {
+	files := map[string][]byte{}
+	var gates []adaptergen.ReplayGate
+	index := map[string]int{}
+	for _, g := range o.gates {
+		key := g.iface.Obj().Pkg().Path() + "." + g.iface.Obj().Name()
+		i, ok := index[key]
+		if !ok {
+			i = len(gates)
+			index[key] = i
+			gates = append(gates, adaptergen.ReplayGate{Iface: g.iface})
+		}
+		gates[i].Fields = append(gates[i].Fields, adaptergen.ReplayGateField{Name: g.name, Type: g.typ})
+	}
+	names := map[string]bool{}
+	for _, g := range gates {
+		name := g.Iface.Obj().Name()
+		if names[name] {
+			return nil, nil, fmt.Sprintf("two gated interfaces are named %s", name), nil
+		}
+		names[name] = true
+		effects := map[string]ir.Effect{}
+		for _, e := range o.irEffects {
+			if e.External() && e.Target.Package == g.Iface.Obj().Pkg().Path() && e.Target.Receiver == name {
+				effects[e.Target.Func] = e
+			}
+		}
+		proxy, err := adaptergen.GenerateInterfaceProxy(pkg, g.Iface, effects)
+		if err != nil {
+			return nil, nil, "gate " + name + ": " + err.Error(), nil
+		}
+		stub, err := adaptergen.GenerateInterfaceStub(pkg, g.Iface)
+		if err != nil {
+			return nil, nil, "gate " + name + ": " + err.Error(), nil
+		}
+		files["gate_"+strings.ToLower(name)+"_generated.go"] = proxy
+		files["stub_"+strings.ToLower(name)+"_generated.go"] = stub
+	}
+	if len(gates) == 0 {
+		return nil, files, "", nil
+	}
+	inject, err := adaptergen.GenerateReplayInject(o.pkgName, o.controller.Package, o.controller.Receiver, gates)
+	if err != nil {
+		return nil, nil, "inject: " + err.Error(), nil
+	}
+	dir := strings.TrimPrefix(strings.TrimPrefix(o.controller.Package, gen.project.Spec.Module), "/")
+	files[path.Join(adapterOverlayDir, dir, injectFile)] = inject
+	return gates, files, "", nil
 }

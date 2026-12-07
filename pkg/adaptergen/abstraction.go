@@ -280,10 +280,7 @@ func valueLiteral(typ, v string) (string, error) {
 	return "", fmt.Errorf("unknown type %q", typ)
 }
 
-type deliveredObject struct {
-	Key   ir.ObjectRef
-	Paths [][]string
-}
+type deliveredObject struct{ Key ir.ObjectRef }
 
 // domainLiterals renders the value domain of a field as Go literals of the
 // type unstructured content holds. The zero value of a string or int field
@@ -459,18 +456,11 @@ func readerEnvironment(pkg string, spec abstraction.Spec, changed, cached []stri
 			return nil, fmt.Errorf("cached object %q listed twice", id)
 		}
 		seen["cache/"+id] = true
-		r, key, err := lookupObject(spec, id)
+		_, key, err := lookupObject(spec, id)
 		if err != nil {
 			return nil, fmt.Errorf("cached %w", err)
 		}
-		if len(r.Fields) == 0 {
-			return nil, fmt.Errorf("cached object %s has no declared field to deliver", id)
-		}
-		d := deliveredObject{Key: key}
-		for _, f := range r.Fields {
-			d.Paths = append(d.Paths, abstraction.JSONPath(f.Path))
-		}
-		deliveries = append(deliveries, d)
+		deliveries = append(deliveries, deliveredObject{Key: key})
 	}
 	return render("reader environment", readerEnvironmentTemplate, struct {
 		Header     string
@@ -490,15 +480,22 @@ import (
 	"context"
 	"fmt"
 
+{{- if .Deliveries}}
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+{{- end}}
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+{{- if .Deliveries}}
+
+	"github.com/phoban01/generative-architecture/pkg/replaycache"
+{{- end}}
 )
 
 // ApplyEnvironment performs the environment action named event: a change
 // the environment, not the controller, makes between replay steps. It
 // returns false when event names no environment action.
-func ApplyEnvironment(ctx context.Context, api client.Client{{if .Deliveries}}, cache client.Client{{end}}, event string) (bool, error) {
+func ApplyEnvironment(ctx context.Context, api client.Client{{if .Deliveries}}, cache *replaycache.Cache{{end}}, event string) (bool, error) {
 	switch event {
 {{- range .Changes}}
 	case {{q .Name}}:
@@ -529,23 +526,19 @@ func ApplyEnvironment(ctx context.Context, api client.Client{{if .Deliveries}}, 
 {{- if .Deliveries}}
 	case {{q .Deliver}}:
 {{- range .Deliveries}}
-		// deliver {{.Key}} to the cache
+		// deliver {{.Key}} to the cache as the API holds it, or evict it
+		// when the API no longer holds it
 		{
 			live, err := environmentRead(ctx, api, {{gvk .Key.GVK}}, {{q .Key.Namespace}}, {{q .Key.Name}})
-			if err != nil {
+			switch {
+			case apierrors.IsNotFound(err):
+				cache.Evict({{gvk .Key.GVK}}, {{q .Key.Namespace}}, {{q .Key.Name}})
+			case err != nil:
 				return true, err
-			}
-			cached, err := environmentRead(ctx, cache, {{gvk .Key.GVK}}, {{q .Key.Namespace}}, {{q .Key.Name}})
-			if err != nil {
-				return true, err
-			}
-{{- range .Paths}}
-			if err := environmentCopy(live, cached, {{path .}}); err != nil {
-				return true, err
-			}
-{{- end}}
-			if err := cache.Update(ctx, cached); err != nil {
-				return true, err
+			default:
+				if err := cache.Deliver(live); err != nil {
+					return true, err
+				}
 			}
 		}
 {{- end}}
@@ -580,19 +573,5 @@ func environmentCycle(obj *unstructured.Unstructured, values []any, path ...stri
 		}
 	}
 	return unstructured.SetNestedField(obj.Object, next, path...)
-}{{end}}{{if .Deliveries}}
-
-// environmentCopy copies the field at path from one object to another,
-// removing it from the target when the source does not set it.
-func environmentCopy(from, to *unstructured.Unstructured, path ...string) error {
-	v, found, err := unstructured.NestedFieldCopy(from.Object, path...)
-	if err != nil {
-		return err
-	}
-	if !found {
-		unstructured.RemoveNestedField(to.Object, path...)
-		return nil
-	}
-	return unstructured.SetNestedField(to.Object, v, path...)
 }{{end}}
 `

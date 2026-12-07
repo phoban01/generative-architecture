@@ -90,5 +90,28 @@ Replay injects what it controls and observes the rest.
   counts pinned and contained traces and records the instant. The
   fake client registers the status subresource of every kind and the
   owner index a `MatchingFields` list needs. The interface gate for
-  external effects (point 1) is the next increment, for the CAPA
-  reconcilers.
+  external effects (point 1) followed.
+- Built on 2026-12-07, point 1: a reconciler field that holds a Go
+  interface, or a function that returns one, among whose methods are
+  declared external effects is a gate. The adapter generates the
+  interface's proxy and a stub, and an `ArchReplayInject` function in
+  the reconciler's package, through the build overlay, sets the fields,
+  exported or not. A gated call pauses until the trace releases it with
+  an `ok` or `error` outcome; a released call reaches the stub and
+  performs nothing. An external effect on a concrete type reaches no
+  gate: the implementation performs it unobserved, its outcome is free
+  in the contained replay, `replay.yaml` lists it under `unobserved`
+  and the report carries one unsupported finding. `replay.passthrough`
+  declares the kinds the controller's libraries read outside the model,
+  served from manifests and never written. Configuration fields of
+  basic types stay zero. A module pinned by `spec.version` builds its
+  adapter in a scratch module that requires the module and this
+  library; `ARCH_LIBRARY` names the checkout when `arch` is built from
+  source. The replay cache delivers whole objects with the API's
+  resourceVersion, so an update after a cached read no longer
+  conflicts. The external-effect fixture under `cmd/arch/testdata`
+  replays in strict mode through its gate. The CAPA reconcilers do not
+  replay yet: a Cluster API helper shape of ADR-0015 is one model
+  effect but several client calls, or none, and the adapter builder
+  refuses it with the reason; observing the shapes is the next
+  increment.

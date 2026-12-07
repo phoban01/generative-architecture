@@ -256,4 +256,6 @@ type Replay struct {
 	Exhausted int      `yaml:"exhausted"`
 	Free      []string `yaml:"free,omitempty"`
 	Clock     string   `yaml:"clock,omitempty"`
+	// Unobserved lists the external effects the replay could not gate.
+	Unobserved []string `yaml:"unobserved,omitempty"`
 }

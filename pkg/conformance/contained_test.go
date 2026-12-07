@@ -232,3 +232,31 @@ func TestReplayContainedRejectsABadSchedule(t *testing.T) {
 		}
 	}
 }
+
+// An unobserved effect is one the adapter cannot gate: the implementation
+// performs it silently, and the frontier closes under every outcome of
+// it, so the replay goes on and the result is still checked.
+func TestReplayContainedUnobservedEffect(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "node1_branch", "read_found", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched := choiceSchedule
+	sched.Unobserved = map[string]bool{"read": true}
+	// The implementation reads where the adapter does not see it and
+	// finishes.
+	r, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{result: "finish"}, []string{"x", "processing"}, sched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Pinned || r.Steps != 6 {
+		t.Fatalf("report %+v", r)
+	}
+	// Without the declaration the silent read leaves the model at the read
+	// node, where it admits no finish.
+	_, err = conformance.ReplayContained(context.Background(), m, trace, &scripted{result: "finish"}, []string{"x", "processing"}, choiceSchedule)
+	if err == nil || !strings.Contains(err.Error(), "returned finish; the model admits write, read") {
+		t.Fatalf("got %v", err)
+	}
+}

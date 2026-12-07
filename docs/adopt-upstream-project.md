@@ -247,6 +247,12 @@ removing it again; the pinned copy has one in `hack/archreplay.go`:
 go get github.com/phoban01/generative-architecture@v0.1.0
 ```
 
+A module pinned by `spec.version` is read from the module cache and
+cannot require anything. Its adapter builds in a scratch module that
+requires the module at its version and the library at the version
+`arch` was built from. When `arch` is built from source, set
+`ARCH_LIBRARY` to the library's checkout.
+
 The model's decisions are choices the environment makes, so the replay
 does not force the controller along a trace. It schedules the trace's
 environment and runtime events, fixes the clock, and lets the controller

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/phoban01/generative-architecture/pkg/abstraction"
+	"github.com/phoban01/generative-architecture/pkg/adaptergen"
 	"github.com/phoban01/generative-architecture/pkg/catalog"
 	"github.com/phoban01/generative-architecture/pkg/composition"
 	cr "github.com/phoban01/generative-architecture/pkg/controllerruntime"
@@ -88,6 +89,17 @@ type controllerOutput struct {
 	fields  []ir.Field
 	// clocks names the receiver fields a fixed clock can fill (ADR-0016).
 	clocks map[string]bool
+	// gates, unobserved, scalars, passthrough and pkgName feed the replay
+	// adapter of a controller with external effects (ADR-0016): the fields
+	// a gate fills, the external effects no gate reaches with the reason,
+	// the configuration fields left at zero, the kinds served outside the
+	// model (or why they cannot be) and the receiver's package name.
+	gates             []gateField
+	unobserved        map[string]string
+	scalars           map[string]bool
+	passthrough       []adaptergen.ReplayPassthrough
+	passthroughReason string
+	pkgName           string
 }
 
 // name is the controller's name in the runtime model and in the composed
@@ -240,7 +252,12 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 	if err != nil {
 		return controllerOutput{}, fmt.Errorf("controller %s: %w", c.ID, err)
 	}
-	out := controllerOutput{controller: c, decl: decl, spec: spec, effects: effects, program: *program, goTypes: x.goTypes, fields: receiverFields(l, c.Receiver), clocks: clockFields(l, c.Receiver)}
+	out := controllerOutput{controller: c, decl: decl, spec: spec, effects: effects, program: *program, goTypes: x.goTypes, fields: receiverFields(l, c.Receiver), clocks: clockFields(l, c.Receiver), scalars: scalarFields(l, c.Receiver), pkgName: l.Package.Name}
+	ext := externalEffects(c, *program, external)
+	out.gates, out.unobserved = gateFields(l, c.Receiver, ext)
+	if out.passthrough, out.passthroughReason, err = passthroughTypes(l, decl, cat, p.Dir); err != nil {
+		return controllerOutput{}, fmt.Errorf("controller %s: %w", c.ID, err)
+	}
 	if out.profile, err = cm.profile(); err != nil {
 		return controllerOutput{}, err
 	}
@@ -248,7 +265,7 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 	if out.process, err = irProcess(c, *program, effects, file); err != nil {
 		return controllerOutput{}, err
 	}
-	out.irEffects = append(irEffects(c, effects), externalEffects(c, *program, external)...)
+	out.irEffects = append(irEffects(c, effects), ext...)
 	return out, nil
 }
 

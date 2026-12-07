@@ -176,5 +176,5 @@ extracts. PROJECT-PLAN.md lists them under Checkpoint D.
 - The survey's support report is committed and a test keeps it current, so
   every increment that closes a gap shows in the count.
 - ADR-0012's open point, replay of controllers with choices, stays open.
-  Checkpoint D adds the external-effect gate to the replay design; the two
-  are decided together when increment 9 starts.
+  Checkpoint D adds the external-effect gate to the replay design;
+  ADR-0016 decides both.

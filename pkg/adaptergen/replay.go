@@ -2,6 +2,7 @@ package adaptergen
 
 import (
 	"fmt"
+	"go/types"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,6 +68,9 @@ const (
 	ReplayClock = "clock"
 	// ReplayScheme is the *runtime.Scheme of the replay.
 	ReplayScheme = "scheme"
+	// ReplayRecorder is a record.EventRecorder the replay fills with a
+	// recorder that drops every event.
+	ReplayRecorder = "recorder"
 )
 
 // ReplayField is one struct field of the reconciler and how the replay
@@ -82,10 +86,17 @@ type ReplayField struct {
 // generated program takes the generated model, replays each trace it is
 // given through the implementation and prints one JSON result per trace.
 type ReplayMain struct {
-	Types      []ReplayType
-	Objects    []ReplayObject
-	Indexes    []ReplayIndex
-	Reconciler struct {
+	Types   []ReplayType
+	Objects []ReplayObject
+	Indexes []ReplayIndex
+	// Gates route the external effects of Go interfaces the reconciler
+	// holds through the gate, Unobserved names the external effects no
+	// gate reaches, and Passthrough lists the kinds the client serves
+	// outside the model (ADR-0016).
+	Gates       []ReplayGate
+	Unobserved  []string
+	Passthrough []ReplayPassthrough
+	Reconciler  struct {
 		Import string
 		Name   string
 		Fields []ReplayField
@@ -111,6 +122,40 @@ type ReplayMain struct {
 	Clock time.Time
 }
 
+// ReplayGate routes the external effects of one Go interface through the
+// gate (ADR-0016): each of Fields holds the interface, or a function
+// returning it, and the adapter fills it with the generated proxy over
+// the generated stub, so a released call performs nothing real. The
+// proxy and the stub are generated into the main package by
+// GenerateInterfaceProxy and GenerateInterfaceStub; the fields are set by
+// the function GenerateReplayInject emits into the reconciler's package.
+type ReplayGate struct {
+	Iface  *types.Named
+	Fields []ReplayGateField
+}
+
+// ReplayGateField is a reconciler field a gate fills. Type is the field's
+// type: the interface, or a function whose one result is the interface.
+type ReplayGateField struct {
+	Name string
+	Type types.Type
+}
+
+// ReplayPassthrough is a kind the controller reads that the model does
+// not abstract, such as a credential the controller's library resolves.
+// The client serves it from Objects, YAML manifests, without observing
+// the reads, and refuses a write to it. The Go type is registered in
+// the scheme with its list type.
+type ReplayPassthrough struct {
+	Import   string
+	Name     string
+	Resource ir.GVK
+	Objects  []string
+}
+
+// InjectFunc is the function GenerateReplayInject emits.
+const InjectFunc = "ArchReplayInject"
+
 type replayImport struct{ Alias, Path string }
 
 type replayObject struct {
@@ -127,24 +172,33 @@ type replayField struct {
 }
 
 type replayData struct {
-	Imports    []replayImport
-	Types      []struct{ GV, Expr, Object string }
-	Objects    []replayObject
-	Indexes    []struct{ Type, Field, OwnerKind string }
-	Cache      bool
-	Reconciler string
-	Fields     []replayField
-	Actor      string
-	Key        ir.ObjectRef
-	RetryTicks int
-	Queue      string
-	Contained  bool
-	Begin      string
-	Finish     []string
-	HasClock   bool
-	ClockSec   int64
-	ClockNsec  int64
-	ClockText  string
+	Imports     []replayImport
+	Types       []struct{ GV, Expr, Object string }
+	Objects     []replayObject
+	Indexes     []struct{ Type, Field, OwnerKind string }
+	Cache       bool
+	Reconciler  string
+	Fields      []replayField
+	Actor       string
+	Key         ir.ObjectRef
+	RetryTicks  int
+	Queue       string
+	Contained   bool
+	Begin       string
+	Finish      []string
+	HasClock    bool
+	ClockSec    int64
+	ClockNsec   int64
+	ClockText   string
+	HasRecorder bool
+	// ReconcilerPkg and Injections call the inject function with the
+	// gate values; Unobserved and Passthrough feed the schedule and the
+	// client.
+	ReconcilerPkg string
+	Injections    []string
+	Unobserved    []string
+	Passthrough   []struct{ GV, Expr, GVK string }
+	Fixtures      []string
 }
 
 // GenerateReplayMain emits a main package that replays traces through the
@@ -255,6 +309,68 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 		d.Cache = d.Cache || o.Cached || o.Listed
 		d.Objects = append(d.Objects, replayObject{Resource: o.Resource, Namespace: o.Namespace, Name: o.Name, Fields: fields, Cached: o.Cached, Listed: o.Listed, Variable: fmt.Sprintf("object%d", i)})
 	}
+	d.ReconcilerPkg = alias(r.Reconciler.Import)
+	qual := func(p *types.Package) string { return alias(p.Path()) }
+	proxies := map[string]bool{}
+	for _, g := range r.Gates {
+		if g.Iface == nil || g.Iface.Obj().Pkg() == nil {
+			return nil, fmt.Errorf("replay: a gate needs a named interface of a package")
+		}
+		if _, ok := g.Iface.Underlying().(*types.Interface); !ok {
+			return nil, fmt.Errorf("replay: gate type %s is not an interface", g.Iface.Obj().Name())
+		}
+		name := g.Iface.Obj().Name()
+		if proxies[name] {
+			return nil, fmt.Errorf("replay: two gates are named %s", name)
+		}
+		proxies[name] = true
+		if len(g.Fields) == 0 {
+			return nil, fmt.Errorf("replay: gate %s fills no field", name)
+		}
+		// The proxy embeds the stub: a released call performs nothing real,
+		// and an ungated method of the interface returns zero values.
+		proxy := fmt.Sprintf("%sProxy{%s: %sStub{}, Gate: a.gate, Context: ctx}", name, name, name)
+		for _, f := range g.Fields {
+			switch t := types.Unalias(f.Type).(type) {
+			case *types.Signature:
+				if t.Results().Len() != 1 || !types.Identical(t.Results().At(0).Type(), g.Iface) {
+					return nil, fmt.Errorf("replay: field %s is a function that does not return %s", f.Name, name)
+				}
+				params := make([]string, t.Params().Len())
+				for i := range params {
+					typ := t.Params().At(i).Type()
+					if t.Variadic() && i == len(params)-1 {
+						params[i] = "..." + types.TypeString(typ.(*types.Slice).Elem(), qual)
+					} else {
+						params[i] = types.TypeString(typ, qual)
+					}
+				}
+				d.Injections = append(d.Injections, fmt.Sprintf("func(%s) %s { return %s }", strings.Join(params, ", "), types.TypeString(g.Iface, qual), proxy))
+			default:
+				if !types.Identical(t, g.Iface) {
+					return nil, fmt.Errorf("replay: field %s holds neither %s nor a function returning it", f.Name, name)
+				}
+				d.Injections = append(d.Injections, proxy)
+			}
+		}
+	}
+	d.Unobserved = append([]string(nil), r.Unobserved...)
+	sort.Strings(d.Unobserved)
+	for _, p := range r.Passthrough {
+		if p.Import == "" || p.Name == "" || p.Resource.Version == "" || p.Resource.Kind == "" {
+			return nil, fmt.Errorf("replay: passthrough %+v needs an import path, a name, a version and a kind", p)
+		}
+		if seen[p.Resource] {
+			return nil, fmt.Errorf("replay: passthrough %s is a registered resource", p.Resource)
+		}
+		seen[p.Resource] = true
+		d.Passthrough = append(d.Passthrough, struct{ GV, Expr, GVK string }{
+			GV:   fmt.Sprintf("schema.GroupVersion{Group: %s, Version: %s}", strconv.Quote(p.Resource.Group), strconv.Quote(p.Resource.Version)),
+			Expr: "&" + alias(p.Import) + "." + p.Name + "{}, &" + alias(p.Import) + "." + p.Name + "List{}",
+			GVK:  fmt.Sprintf("schema.GroupVersionKind{Group: %s, Version: %s, Kind: %s}", strconv.Quote(p.Resource.Group), strconv.Quote(p.Resource.Version), strconv.Quote(p.Resource.Kind)),
+		})
+		d.Fixtures = append(d.Fixtures, p.Objects...)
+	}
 	for _, f := range r.Reconciler.Fields {
 		value := ""
 		switch f.Kind {
@@ -266,11 +382,17 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			}
 		case ReplayReader:
 			value = `observer.Reader(api, "direct")`
+			if len(r.Passthrough) > 0 {
+				value = "passthroughReader{Reader: " + value + ", direct: api}"
+			}
 		case ReplayKey:
 			if f.Key.Name == "" {
 				return nil, fmt.Errorf("replay: key field %s names no object", f.Name)
 			}
 			value = fmt.Sprintf("client.ObjectKey{Namespace: %s, Name: %s}", strconv.Quote(f.Key.Namespace), strconv.Quote(f.Key.Name))
+		case ReplayRecorder:
+			d.HasRecorder = true
+			value = "&record.FakeRecorder{}"
 		case ReplayScheme:
 			value = "scheme"
 		case ReplayClock:
@@ -279,7 +401,10 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			}
 			value = fmt.Sprintf("fixedClock{t: time.Unix(%d, %d).UTC()}", r.Clock.Unix(), r.Clock.Nanosecond())
 		default:
-			return nil, fmt.Errorf("replay: field %s has kind %q; client, reader, key, scheme or clock expected", f.Name, f.Kind)
+			return nil, fmt.Errorf("replay: field %s has kind %q; client, reader, key, scheme, clock or recorder expected", f.Name, f.Kind)
+		}
+		if f.Kind == ReplayClient && len(r.Passthrough) > 0 {
+			value = "passthroughClient{Client: " + value + ", direct: api}"
 		}
 		d.Fields = append(d.Fields, replayField{Name: f.Name, Value: value})
 	}
@@ -312,6 +437,9 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/effect"
 	"github.com/phoban01/generative-architecture/pkg/krm"
 	"github.com/phoban01/generative-architecture/pkg/model"
+{{- if .Cache}}
+	"github.com/phoban01/generative-architecture/pkg/replaycache"
+{{- end}}
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -319,6 +447,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+{{- if .HasRecorder}}
+	"k8s.io/client-go/tools/record"
+{{- end}}
+{{- if .Passthrough}}
+	"strings"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+	"sigs.k8s.io/yaml"
+{{- end}}
 {{range .Imports}}	{{.Alias}} {{q .Path}}
 {{end}})
 
@@ -346,6 +482,9 @@ type replayResult struct {
 	Exhausted  int      ` + "`" + `json:"exhausted,omitempty"` + "`" + `
 	Free       []string ` + "`" + `json:"free,omitempty"` + "`" + `
 	Clock      string   ` + "`" + `json:"clock,omitempty"` + "`" + `
+	// Unobserved lists the external effects the replay cannot gate; their
+	// outcomes are free.
+	Unobserved []string ` + "`" + `json:"unobserved,omitempty"` + "`" + `
 }
 
 func main() {
@@ -375,6 +514,9 @@ func main() {
 			r.Diverged, r.Property = diverged, property
 			r.Steps, r.Coverage = report.Steps, report.Coverage
 			r.Pinned, r.Divergence, r.Exhausted, r.Free = report.Pinned, report.Divergence, report.Exhausted, report.Free
+{{- if .Unobserved}}
+			r.Unobserved = []string{ {{- range $i, $e := .Unobserved}}{{if $i}}, {{end}}{{q $e}}{{end -}} }
+{{- end}}
 {{- if .HasClock}}
 			r.Clock = {{q .ClockText}}
 {{- end}}
@@ -440,7 +582,7 @@ func replayTrace(m *model.Compiled, trace conformance.Trace, timeout time.Durati
 // state.
 type adapter struct {
 	api      client.Client
-{{if .Cache}}	cache    client.Client
+{{if .Cache}}	cache    *replaycache.Cache
 {{end}}	worker   *cr.Worker
 	gate     *effect.Gate
 	cancel   context.CancelFunc
@@ -451,6 +593,11 @@ type adapter struct {
 func newScheme() (*runtime.Scheme, error) {
 	scheme := runtime.NewScheme()
 {{range .Types}}	{
+		gv := {{.GV}}
+		scheme.AddKnownTypes(gv, {{.Expr}})
+		metav1.AddToGroupVersion(scheme, gv)
+	}
+{{end}}{{range .Passthrough}}	{
 		gv := {{.GV}}
 		scheme.AddKnownTypes(gv, {{.Expr}})
 		metav1.AddToGroupVersion(scheme, gv)
@@ -473,6 +620,13 @@ func fixtures() ([]client.Object, []client.Object, error) {
 {{end}}		api = append(api, obj)
 {{if or .Cached .Listed}}		cache = append(cache, obj.DeepCopy())
 {{end}}	}
+{{end}}{{range .Fixtures}}	{
+		obj := &unstructured.Unstructured{}
+		if err := yaml.Unmarshal([]byte({{q .}}), &obj.Object); err != nil {
+			return nil, nil, err
+		}
+		api = append(api, obj)
+	}
 {{end}}	return api, cache, nil
 }
 
@@ -493,7 +647,11 @@ func newAdapter(ctx context.Context, m *model.Compiled) (*adapter, error) {
 	// with the kinds the abstraction describes: a status update leaves the
 	// spec alone, and an update leaves the status alone.
 	a := &adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(subresources()...){{range .Indexes}}.WithIndex(&{{.Type}}{}, {{q .Field}}, indexOwner({{q .OwnerKind}})){{end}}.Build(), gate: effect.NewGate(), cancel: cancel}
-{{if .Cache}}	a.cache = fake.NewClientBuilder().WithScheme(scheme).WithObjects(cached...).Build()
+{{if .Cache}}	// The cache holds each object as the API delivered it, version included.
+	if a.cache, err = replaycache.New(scheme, cached...); err != nil {
+		cancel()
+		return nil, err
+	}
 	cache := a.cache
 {{end}}	api := a.api
 	observer := cr.Observer{Actor: {{q .Actor}}, Registry: m.Effects(), Scheme: scheme, Hook: a.gate.Hook}
@@ -501,6 +659,11 @@ func newAdapter(ctx context.Context, m *model.Compiled) (*adapter, error) {
 	r := &{{.Reconciler}}{
 {{range .Fields}}		{{.Name}}: {{.Value}},
 {{end}}	}
+{{- if .Injections}}
+	// The gated service interfaces (ADR-0016): each field holds a proxy
+	// over a stub, so a released call performs nothing real.
+	{{.ReconcilerPkg}}.ArchReplayInject(r{{range .Injections}}, {{.}}{{end}})
+{{- end}}
 	if a.worker, err = cr.NewWorkerWith(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: {{q .Key.Namespace}}, Name: {{q .Key.Name}}}}, cr.WorkerOptions{Queue: {{q .Queue}}, RetryTicks: {{.RetryTicks}}}, r); err != nil {
 		cancel()
 		return nil, err
@@ -607,7 +770,7 @@ func (p pendingBoundary) Complete(ctx context.Context, inject bool) (string, err
 {{if .Contained}}
 // replaySchedule classifies the model's actions for the contained replay.
 func replaySchedule() conformance.Schedule {
-	s := conformance.Schedule{Begin: {{q .Begin}}, Finish: []string{ {{- range $i, $f := .Finish}}{{if $i}}, {{end}}{{q $f}}{{end -}} }, Effects: map[string]conformance.EffectEvent{}}
+	s := conformance.Schedule{Begin: {{q .Begin}}, Finish: []string{ {{- range $i, $f := .Finish}}{{if $i}}, {{end}}{{q $f}}{{end -}} }, Effects: map[string]conformance.EffectEvent{}, Unobserved: map[string]bool{ {{- range $i, $e := .Unobserved}}{{if $i}}, {{end}}{{q $e}}: true{{end -}} }}
 	for name, o := range BoundaryOutcomes() {
 		s.Effects[name] = conformance.EffectEvent{Effect: o.Effect, Outcome: o.Outcome, Error: o.Inject}
 	}
@@ -666,5 +829,161 @@ func (a *adapter) project(ctx context.Context) (map[string]any, error) {
 		state[name] = v
 	}
 	return state, nil
+}
+{{- if .Passthrough}}
+// passthroughKinds are the kinds the model does not abstract: the client
+// serves them from the fixtures without observing the reads, as the
+// controller's libraries read environment state the abstraction excludes
+// (ADR-0016). A write to one is refused.
+var passthroughKinds = map[schema.GroupVersionKind]bool{
+{{- range .Passthrough}}
+	{{.GVK}}: true,
+{{- end}}
+}
+
+func passes(direct client.Client, obj runtime.Object) bool {
+	gvk, err := apiutil.GVKForObject(obj, direct.Scheme())
+	if err != nil {
+		return false
+	}
+	gvk.Kind = strings.TrimSuffix(gvk.Kind, "List")
+	return passthroughKinds[gvk]
+}
+
+func refuse(obj runtime.Object) error {
+	return fmt.Errorf("replay: %T is a passthrough kind the model does not abstract; a write to it is not modelled", obj)
+}
+
+type passthroughClient struct {
+	client.Client
+	direct client.Client
+}
+
+func (c passthroughClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if passes(c.direct, obj) {
+		return c.direct.Get(ctx, key, obj, opts...)
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func (c passthroughClient) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if passes(c.direct, list) {
+		return c.direct.List(ctx, list, opts...)
+	}
+	return c.Client.List(ctx, list, opts...)
+}
+
+func (c passthroughClient) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	if passes(c.direct, obj) {
+		return refuse(obj)
+	}
+	return c.Client.Create(ctx, obj, opts...)
+}
+
+func (c passthroughClient) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if passes(c.direct, obj) {
+		return refuse(obj)
+	}
+	return c.Client.Update(ctx, obj, opts...)
+}
+
+func (c passthroughClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	if passes(c.direct, obj) {
+		return refuse(obj)
+	}
+	return c.Client.Patch(ctx, obj, patch, opts...)
+}
+
+func (c passthroughClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
+	if passes(c.direct, obj) {
+		return refuse(obj)
+	}
+	return c.Client.Delete(ctx, obj, opts...)
+}
+
+type passthroughReader struct {
+	client.Reader
+	direct client.Client
+}
+
+func (r passthroughReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if passes(r.direct, obj) {
+		return r.direct.Get(ctx, key, obj, opts...)
+	}
+	return r.Reader.Get(ctx, key, obj, opts...)
+}
+
+func (r passthroughReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if passes(r.direct, list) {
+		return r.direct.List(ctx, list, opts...)
+	}
+	return r.Reader.List(ctx, list, opts...)
+}
+{{end}}
+`
+
+// GenerateReplayInject emits a file of the reconciler's package, named pkg
+// at import path pkgPath, defining
+//
+//	func ArchReplayInject(r *<Receiver>, v0 <type of field 0>, v1 ...)
+//
+// which sets the fields the gates fill (ADR-0016). The fields may be
+// unexported, which is why the function lives in the reconciler's package;
+// the replay program adds the file to the package through its build
+// overlay and calls the function with one gate value per field, in the
+// order of gates and their fields.
+func GenerateReplayInject(pkg, pkgPath, receiver string, gates []ReplayGate) ([]byte, error) {
+	if err := validPackage(pkg); err != nil {
+		return nil, err
+	}
+	if pkgPath == "" || receiver == "" {
+		return nil, fmt.Errorf("inject: the reconciler's package path and receiver are required")
+	}
+	q := &proxyQualifier{self: pkgPath, byPath: map[string]string{}, aliases: map[string]bool{}}
+	type param struct{ Name, Type, Field string }
+	var params []param
+	for _, g := range gates {
+		if g.Iface == nil {
+			return nil, fmt.Errorf("inject: a gate needs a named interface")
+		}
+		for _, f := range g.Fields {
+			if f.Name == "" || f.Type == nil {
+				return nil, fmt.Errorf("inject: gate %s has a field without a name or a type", g.Iface.Obj().Name())
+			}
+			params = append(params, param{Name: fmt.Sprintf("v%d", len(params)), Type: types.TypeString(f.Type, q.qualify), Field: f.Name})
+		}
+	}
+	if len(params) == 0 {
+		return nil, fmt.Errorf("inject: at least one gate field is required")
+	}
+	var imports []proxyImport
+	for path, alias := range q.byPath {
+		imports = append(imports, proxyImport{Alias: alias, Path: path})
+	}
+	sort.Slice(imports, func(i, j int) bool { return imports[i].Path < imports[j].Path })
+	return render("replay inject", injectTemplate, struct {
+		Header, Package, Receiver, Func string
+		Imports                         []proxyImport
+		Params                          []param
+	}{Header, pkg, receiver, InjectFunc, imports, params})
+}
+
+const injectTemplate = `{{.Header}}
+
+package {{.Package}}
+{{if .Imports}}
+import (
+{{- range .Imports}}
+	{{.Alias}} {{q .Path}}
+{{- end}}
+)
+{{end}}
+// {{.Func}} fills the service fields of r with the gates of a replay
+// (ADR-0016). The replay program adds this file to the package through its
+// build overlay; the module's own tree does not hold it.
+func {{.Func}}(r *{{.Receiver}}{{range .Params}}, {{.Name}} {{.Type}}{{end}}) {
+{{- range .Params}}
+	r.{{.Field}} = {{.Name}}
+{{- end}}
 }
 `

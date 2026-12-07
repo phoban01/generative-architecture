@@ -364,7 +364,18 @@ spec:
 - `replay` names the reconciler field the replay fills with a fixed clock,
   an exported interface field with a `Now() time.Time` method, and the
   `instant` it returns, in RFC 3339. Decisions on the clock are the same
-  on every run, and the receipt records the instant (ADR-0016).
+  on every run, and the receipt records the instant. `replay.passthrough`
+  lists the kinds the controller's libraries read that the model does not
+  abstract, such as a credential, each as `type: <import path>.<Name>`
+  with `objects`, YAML manifests the replay serves and never lets the
+  controller write (ADR-0016).
+- A reconciler field that holds an interface, or a function returning
+  one, among whose methods are declared external effects is a gate the
+  replay fills; the field may be unexported. A released call reaches a
+  generated stub and performs nothing. An external effect on a concrete
+  type reaches no gate: the implementation performs it unobserved and
+  the report says so. Fields of basic types, such as flags and
+  durations, stay at their zero value (ADR-0016).
 - `initial` sets the initial value of each object's field.
 
 Write the properties the model must keep in the `constraints.yaml` that
@@ -441,7 +452,8 @@ arch --project examples/configmirror/project.yaml --out /tmp/configmirror render
   checks that the model admits each client call, each result and each
   projected state along the way. `replay.yaml` then counts the traces
   the controller `pinned` and those it only `contained`, lists the
-  choice locals the run left `free`, and records the `clock` instant
+  choice locals the run left `free`, lists the external effects no gate
+  reaches as `unobserved`, and records the `clock` instant
   (ADR-0016). The module must require the library for the adapter to
   build; the upstream guide shows how.
 

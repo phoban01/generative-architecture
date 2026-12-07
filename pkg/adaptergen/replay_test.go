@@ -2,6 +2,7 @@ package adaptergen_test
 
 import (
 	"bytes"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/phoban01/generative-architecture/pkg/adaptergen"
+	"github.com/phoban01/generative-architecture/pkg/adaptergen/internal/fixture"
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"golang.org/x/tools/go/packages"
 )
@@ -16,6 +18,14 @@ import (
 // typecheckPackage typechecks several generated files as one package of
 // this module, in an overlay.
 func typecheckPackage(t *testing.T, files map[string][]byte) {
+	t.Helper()
+	typecheckWith(t, files, nil)
+}
+
+// typecheckWith also overlays extra files into the repository, keyed by
+// their path relative to the module root, such as a generated file of
+// another package.
+func typecheckWith(t *testing.T, files, extra map[string][]byte) {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -25,6 +35,9 @@ func typecheckPackage(t *testing.T, files map[string][]byte) {
 	overlay := map[string][]byte{}
 	for name, src := range files {
 		overlay[filepath.Join(root, filepath.FromSlash(virtual), name)] = src
+	}
+	for name, src := range extra {
+		overlay[filepath.Join(root, name)] = src
 	}
 	cfg := &packages.Config{
 		Dir:     root,
@@ -143,7 +156,7 @@ func TestGenerateReplayMainContained(t *testing.T) {
 	}
 	for _, want := range []string{
 		`conformance.ReplayContained(ctx, m, trace, a, a.observed, replaySchedule())`,
-		`conformance.Schedule{Begin: "begin", Finish: []string{"finish", "finishError"}, Effects: map[string]conformance.EffectEvent{}}`,
+		`conformance.Schedule{Begin: "begin", Finish: []string{"finish", "finishError"}, Effects: map[string]conformance.EffectEvent{}, Unobserved: map[string]bool{}}`,
 		`case b := <-a.gate.Boundaries():`,
 		`event, ok := RuntimeFinish(end.outcome)`,
 	} {
@@ -207,5 +220,92 @@ func TestGenerateReplayMainIndex(t *testing.T) {
 	r.Indexes[0].Resource.Kind = "Secret"
 	if _, err := adaptergen.GenerateReplayMain("main", r); err == nil {
 		t.Fatal("an index on an unregistered type was generated")
+	}
+}
+
+// A gate fills the reconciler's service fields with proxies over stubs
+// through the inject function of the reconciler's package; a passthrough
+// kind is registered and served from its manifests; a recorder field gets
+// a recorder that drops events; unobserved effects reach the schedule.
+func TestGenerateReplayMainGates(t *testing.T) {
+	reconciler, err := fixture.ReconcilerType()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The interface comes from the same load as the reconciler, so the
+	// field types are identical to it.
+	iface := reconciler.Obj().Pkg().Scope().Lookup("Provisioner").Type().(*types.Named)
+	st := reconciler.Underlying().(*types.Struct)
+	var direct, factory types.Type
+	for i := 0; i < st.NumFields(); i++ {
+		switch st.Field(i).Name() {
+		case "Provisioner":
+			direct = st.Field(i).Type()
+		case "provision":
+			factory = st.Field(i).Type()
+		}
+	}
+	r := configMirrorReplay()
+	r.Reconciler.Import, r.Reconciler.Name = fixture.ProvisionerPath, "Reconciler"
+	r.Reconciler.Fields = []adaptergen.ReplayField{{Name: "Client", Kind: adaptergen.ReplayClient}, {Name: "Recorder", Kind: adaptergen.ReplayRecorder}}
+	r.Gates = []adaptergen.ReplayGate{{Iface: iface, Fields: []adaptergen.ReplayGateField{{Name: "Provisioner", Type: direct}, {Name: "provision", Type: factory}}}}
+	r.Unobserved = []string{"tag"}
+	r.Contained, r.Begin, r.Finish = true, "begin", []string{"finish", "finishError"}
+	r.Passthrough = []adaptergen.ReplayPassthrough{{Import: r.Types[0].Import, Name: "Secret", Resource: ir.GVK{Version: "v1", Kind: "Secret"}, Objects: []string{"apiVersion: v1\nkind: Secret\nmetadata:\n  name: credentials\n  namespace: default\n"}}}
+	src, err := adaptergen.GenerateReplayMain("main", r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	for _, want := range []string{
+		`.ArchReplayInject(r, ProvisionerProxy{Provisioner: ProvisionerStub{}, Gate: a.gate, Context: ctx}, func(string) `,
+		".Provisioner {\n\t\treturn ProvisionerProxy{Provisioner: ProvisionerStub{}, Gate: a.gate, Context: ctx}\n\t})",
+		`Recorder: &record.FakeRecorder{},`,
+		`passthroughClient{Client: observer.Client(cr.SplitClient(api, cache), "cached"), direct: api}`,
+		`Unobserved: map[string]bool{"tag": true}`,
+		`r.Unobserved = []string{"tag"}`,
+		`schema.GroupVersionKind{Group: "", Version: "v1", Kind: "Secret"}: true,`,
+		`yaml.Unmarshal([]byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: credentials\n  namespace: default\n"), &obj.Object)`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("generated program lacks %q", want)
+		}
+	}
+	proxy, err := adaptergen.GenerateInterfaceProxy("main", iface, fixture.ProvisionerEffects())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err := adaptergen.GenerateInterfaceStub("main", iface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inject, err := adaptergen.GenerateReplayInject("fixture", fixture.ProvisionerPath, "Reconciler", r.Gates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(inject), "func ArchReplayInject(r *Reconciler, v0 Provisioner, v1 func(name string) Provisioner) {\n\tr.Provisioner = v0\n\tr.provision = v1\n}") {
+		t.Fatalf("inject function:\n%s", inject)
+	}
+	files := map[string][]byte{"main_generated.go": src, "proxy_generated.go": proxy, "stub_generated.go": stub}
+	for _, name := range []string{"projection", "environment", "gating", "runtime"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "examples", "configmirror", "generated", name+"_generated.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name+"_generated.go"] = bytes.Replace(b, []byte("package generated"), []byte("package main"), 1)
+	}
+	typecheckWith(t, files, map[string][]byte{filepath.Join("pkg", "adaptergen", "internal", "fixture", "archreplay_inject_generated.go"): inject})
+	for _, bad := range []func(*adaptergen.ReplayMain){
+		func(r *adaptergen.ReplayMain) { r.Gates[0].Fields[0].Type = types.Typ[types.String] },
+		func(r *adaptergen.ReplayMain) { r.Gates = append(r.Gates, r.Gates[0]) },
+		func(r *adaptergen.ReplayMain) { r.Passthrough[0].Resource = r.Types[0].Resource },
+	} {
+		r := configMirrorReplay()
+		r.Gates = []adaptergen.ReplayGate{{Iface: iface, Fields: []adaptergen.ReplayGateField{{Name: "Provisioner", Type: direct}}}}
+		r.Passthrough = []adaptergen.ReplayPassthrough{{Import: r.Types[0].Import, Name: "Secret", Resource: ir.GVK{Version: "v1", Kind: "Secret"}}}
+		bad(&r)
+		if _, err := adaptergen.GenerateReplayMain("main", r); err == nil {
+			t.Error("an invalid gate or passthrough was generated")
+		}
 	}
 }

@@ -139,3 +139,10 @@ of any other shape is a diagnostic.
   with the nil test of a result local; the patch helper, aliases and
   declared write objects; the pause check; and `defer`. Each is one
   commit with its tests, and the CAPA report shows what each closes.
+- The replay does not observe the shapes yet (noted 2026-12-07). The
+  client proxy observes one call at a time, but `ownerRead` performs no
+  call without an owner reference, `pausedCondition` patches only when
+  the condition differs, and `mergePatch` sends the object and its status
+  in separate requests. `arch generate` refuses the replay adapter of a
+  controller that uses a shape and says why; the AWSCluster reconciler
+  waits on this after the interface gate of ADR-0016.

@@ -20,6 +20,9 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/catalog"
 	cr "github.com/phoban01/generative-architecture/pkg/controllerruntime"
 	"github.com/phoban01/generative-architecture/pkg/ir"
+	"k8s.io/client-go/tools/record"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // Package is the package name the fixtures are generated into.
@@ -172,4 +175,38 @@ func Nodes() map[string]ir.Node {
 		out[n.ID] = n
 	}
 	return out
+}
+
+// Reconciler is a sample reconciler that holds a Provisioner and a factory
+// for one, for the replay gate tests: the gate fills both.
+type Reconciler struct {
+	Client      client.Client
+	Recorder    record.EventRecorder
+	Provisioner Provisioner
+	provision   func(name string) Provisioner
+}
+
+// Reconcile provisions nothing.
+func (r *Reconciler) Reconcile(context.Context, reconcile.Request) (reconcile.Result, error) {
+	if r.provision != nil {
+		r.Provisioner = r.provision("sample")
+	}
+	return reconcile.Result{}, nil
+}
+
+// ReconcilerType loads the type of Reconciler, as a generator sees it.
+func ReconcilerType() (*types.Named, error) {
+	_, file, _, _ := runtime.Caller(0)
+	pkgs, err := packages.Load(&packages.Config{Dir: filepath.Dir(file), Mode: packages.NeedName | packages.NeedTypes}, ProvisionerPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(pkgs) != 1 || len(pkgs[0].Errors) > 0 || pkgs[0].Types == nil {
+		return nil, fmt.Errorf("load %s: %d packages", ProvisionerPath, len(pkgs))
+	}
+	named, ok := pkgs[0].Types.Scope().Lookup("Reconciler").Type().(*types.Named)
+	if !ok {
+		return nil, fmt.Errorf("Reconciler is not a named type")
+	}
+	return named, nil
 }

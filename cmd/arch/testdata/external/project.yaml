@@ -31,5 +31,12 @@ spec:
           effect: readConfigMap
         - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Update
           effect: labelConfigMap
+      # The credentials the cloud client would resolve: a kind the model
+      # does not abstract, served to the controller from the manifest and
+      # never written (ADR-0016).
+      replay:
+        passthrough:
+          - type: k8s.io/api/core/v1.Secret
+            objects: [credentials.yaml]
   initial:
     source: '""'

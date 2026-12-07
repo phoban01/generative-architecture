@@ -60,6 +60,11 @@ type Schedule struct {
 	Finish []string
 	// Effects maps each effect outcome action to its effect and outcome.
 	Effects map[string]EffectEvent
+	// Unobserved names the effects the implementation performs where the
+	// adapter cannot observe them, such as methods of concrete types the
+	// replay cannot gate: the frontier closes under every outcome of such
+	// an effect, so its outcome is free (ADR-0016).
+	Unobserved map[string]bool
 	// Counter is the program counter variable of the process; "pc" when
 	// empty.
 	Counter string
@@ -226,6 +231,8 @@ func (c *contained) classify() error {
 			c.kinds[a.Name] = kindBegin
 		case c.finish[a.Name]:
 			c.kinds[a.Name] = kindFinish
+		case c.sched.Effects[a.Name].Effect != "" && c.sched.Unobserved[c.sched.Effects[a.Name].Effect]:
+			c.kinds[a.Name] = kindStep
 		case c.sched.Effects[a.Name].Effect != "":
 			c.kinds[a.Name] = kindEffect
 		case strings.HasPrefix(a.Name, choicePrefix):

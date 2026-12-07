@@ -11,6 +11,7 @@ import (
 	cr "github.com/phoban01/generative-architecture/pkg/controllerruntime"
 	"github.com/phoban01/generative-architecture/pkg/effect"
 	"github.com/phoban01/generative-architecture/pkg/model"
+	"github.com/phoban01/generative-architecture/pkg/replaycache"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -39,10 +40,11 @@ var targetKey = client.ObjectKey{Namespace: "demo", Name: "copy"}
 // worker state are generated (generated/*_generated.go, see gen_test.go);
 // the adapter builds the fixtures and routes events to them.
 type Adapter struct {
-	api, cache client.Client
-	worker     *cr.Worker
-	gate       *effect.Gate
-	cancel     context.CancelFunc
+	api    client.Client
+	cache  *replaycache.Cache
+	worker *cr.Worker
+	gate   *effect.Gate
+	cancel context.CancelFunc
 	// observed are the model variables the adapter projects: the
 	// generated projection's and the worker's that the model declares.
 	observed []string
@@ -64,10 +66,14 @@ func New(ctx context.Context, m *model.Compiled) (*Adapter, error) {
 	}
 	source := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: sourceKey.Namespace, Name: sourceKey.Name}, Data: map[string]string{"value": "a"}}
 	target := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: targetKey.Namespace, Name: targetKey.Name}, Data: map[string]string{"value": ""}}
-	a := &Adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(source, target).Build(), cache: fake.NewClientBuilder().WithScheme(scheme).WithObjects(source.DeepCopy()).Build(), gate: effect.NewGate(), cancel: cancel}
+	cache, err := replaycache.New(scheme, source.DeepCopy())
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	a := &Adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(source, target).Build(), cache: cache, gate: effect.NewGate(), cancel: cancel}
 	observer := cr.Observer{Registry: m.Effects(), Scheme: scheme, Hook: a.gate.Hook}
 	r := &Reconciler{Client: observer.Client(cr.SplitClient(a.api, a.cache), "cached"), APIReader: observer.Reader(a.api, "direct"), Target: targetKey}
-	var err error
 	// The project declares no queue, so the reconciler runs on the default
 	// priority queue of the runtime profile.
 	a.worker, err = cr.NewWorkerWith(ctx, reconcile.Request{NamespacedName: sourceKey}, cr.WorkerOptions{Queue: cr.QueuePriority, RetryTicks: 2}, r)

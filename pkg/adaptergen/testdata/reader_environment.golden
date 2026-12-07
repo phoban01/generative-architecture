@@ -5,16 +5,18 @@ package generated
 import (
 	"context"
 	"fmt"
-
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/phoban01/generative-architecture/pkg/replaycache"
 )
 
 // ApplyEnvironment performs the environment action named event: a change
 // the environment, not the controller, makes between replay steps. It
 // returns false when event names no environment action.
-func ApplyEnvironment(ctx context.Context, api client.Client, cache client.Client, event string) (bool, error) {
+func ApplyEnvironment(ctx context.Context, api client.Client, cache *replaycache.Cache, event string) (bool, error) {
 	switch event {
 	case "changeDb1":
 		// change demo.architecture.local/v1alpha1/Database demo/db-1 to the next value of each field's domain
@@ -27,41 +29,34 @@ func ApplyEnvironment(ctx context.Context, api client.Client, cache client.Clien
 		}
 		return true, api.Update(ctx, obj)
 	case "deliverCache":
-		// deliver demo.architecture.local/v1alpha1/Database demo/db-1 to the cache
+		// deliver demo.architecture.local/v1alpha1/Database demo/db-1 to the cache as the API holds it, or evict it
+		// when the API no longer holds it
 		{
 			live, err := environmentRead(ctx, api, schema.GroupVersionKind{Group: "demo.architecture.local", Version: "v1alpha1", Kind: "Database"}, "demo", "db-1")
-			if err != nil {
+			switch {
+			case apierrors.IsNotFound(err):
+				cache.Evict(schema.GroupVersionKind{Group: "demo.architecture.local", Version: "v1alpha1", Kind: "Database"}, "demo", "db-1")
+			case err != nil:
 				return true, err
-			}
-			cached, err := environmentRead(ctx, cache, schema.GroupVersionKind{Group: "demo.architecture.local", Version: "v1alpha1", Kind: "Database"}, "demo", "db-1")
-			if err != nil {
-				return true, err
-			}
-			if err := environmentCopy(live, cached, "status", "endpoint"); err != nil {
-				return true, err
-			}
-			if err := cache.Update(ctx, cached); err != nil {
-				return true, err
+			default:
+				if err := cache.Deliver(live); err != nil {
+					return true, err
+				}
 			}
 		}
-		// deliver demo.architecture.local/v1alpha1/DatabaseInstance demo/instance-for-db-1 to the cache
+		// deliver demo.architecture.local/v1alpha1/DatabaseInstance demo/instance-for-db-1 to the cache as the API holds it, or evict it
+		// when the API no longer holds it
 		{
 			live, err := environmentRead(ctx, api, schema.GroupVersionKind{Group: "demo.architecture.local", Version: "v1alpha1", Kind: "DatabaseInstance"}, "demo", "instance-for-db-1")
-			if err != nil {
+			switch {
+			case apierrors.IsNotFound(err):
+				cache.Evict(schema.GroupVersionKind{Group: "demo.architecture.local", Version: "v1alpha1", Kind: "DatabaseInstance"}, "demo", "instance-for-db-1")
+			case err != nil:
 				return true, err
-			}
-			cached, err := environmentRead(ctx, cache, schema.GroupVersionKind{Group: "demo.architecture.local", Version: "v1alpha1", Kind: "DatabaseInstance"}, "demo", "instance-for-db-1")
-			if err != nil {
-				return true, err
-			}
-			if err := environmentCopy(live, cached, "spec", "databaseName"); err != nil {
-				return true, err
-			}
-			if err := environmentCopy(live, cached, "status", "endpoint"); err != nil {
-				return true, err
-			}
-			if err := cache.Update(ctx, cached); err != nil {
-				return true, err
+			default:
+				if err := cache.Deliver(live); err != nil {
+					return true, err
+				}
 			}
 		}
 		return true, nil
@@ -94,18 +89,4 @@ func environmentCycle(obj *unstructured.Unstructured, values []any, path ...stri
 		}
 	}
 	return unstructured.SetNestedField(obj.Object, next, path...)
-}
-
-// environmentCopy copies the field at path from one object to another,
-// removing it from the target when the source does not set it.
-func environmentCopy(from, to *unstructured.Unstructured, path ...string) error {
-	v, found, err := unstructured.NestedFieldCopy(from.Object, path...)
-	if err != nil {
-		return err
-	}
-	if !found {
-		unstructured.RemoveNestedField(to.Object, path...)
-		return nil
-	}
-	return unstructured.SetNestedField(to.Object, v, path...)
 }
