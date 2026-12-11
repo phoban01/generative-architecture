@@ -16,6 +16,7 @@ spec:
       bindings: [$exists, $paused, $condition, $conditionLocal, $resourceVersion, $snapshotVersion, $isPaused, $changed]
       outcomes:
         - name: same
+          silent: true
           guard: $exists && $paused == $condition
           updates:
             $isPaused: $paused

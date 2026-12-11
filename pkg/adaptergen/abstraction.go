@@ -98,8 +98,9 @@ func GenerateReaderProjection(pkg string, ps []Projection) ([]byte, error) {
 		Header  string
 		Package string
 		Cached  bool
+		Keyed   bool
 		Objects []projectedObject
-	}{Header, pkg, cached, objects})
+	}{Header, pkg, cached, anyKeyed(objects), objects})
 }
 
 const readerProjectionTemplate = `{{.Header}}
@@ -114,6 +115,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+{{- if .Keyed}}
+
+	"github.com/phoban01/generative-architecture/pkg/keyedfield"
+{{- end}}
 )
 
 // Project reads the projected state of every declared object through api
@@ -140,11 +145,15 @@ func Project(ctx context.Context, api client.Reader{{if .Cached}}, cache client.
 {{- if .Fields}}
 		if found {
 {{- range .Fields}}
+{{- if .Keyed.Keyed}}
+			state[{{q .State}}] = {{keyedRead .Keyed}}
+{{- else}}
 			if v, ok, err := unstructured.{{.Read}}(obj.Object, {{path .Path}}); err != nil {
 				return nil, fmt.Errorf("%s: %w", {{q .State}}, err)
 			} else if ok {
 				state[{{q .State}}] = {{if .List}}projectIdentities(v, []projectIdentity{ {{- range .Identities}}{Namespace: {{q .Key.Namespace}}, Name: {{q .Key.Name}}, ID: {{q .ID}}}, {{end -}} }){{else}}v{{if .Compare}} == {{.Compare}}{{end}}{{end}}
 			}
+{{- end}}
 {{- end}}
 		}
 {{- end}}
@@ -215,6 +224,7 @@ func ChangeEvent(objectID string) string {
 type cycledField struct {
 	Path   []string
 	Values []string // Go literals, in domain order
+	Keyed  KeyedField
 }
 
 type changedObject struct {
@@ -230,6 +240,7 @@ type valueChange struct {
 	Key   ir.ObjectRef
 	Path  []string
 	Value string
+	Keyed KeyedField
 }
 
 // ChangeValueEvent is the per-value environment event that sets the one
@@ -423,7 +434,7 @@ func readerEnvironment(pkg string, spec abstraction.Spec, changed, cached []stri
 					return nil, fmt.Errorf("changed object %s: two domain values are named %s", id, name)
 				}
 				seen["event/"+name] = true
-				sets = append(sets, valueChange{Name: name, Key: key, Path: abstraction.JSONPath(f.Path), Value: lit})
+				sets = append(sets, valueChange{Name: name, Key: key, Path: abstraction.JSONPath(f.Path), Value: lit, Keyed: KeyedOf(r, f.Path)})
 			}
 			continue
 		}
@@ -443,7 +454,7 @@ func readerEnvironment(pkg string, spec abstraction.Spec, changed, cached []stri
 			if len(values) == 0 {
 				return nil, fmt.Errorf("changed object %s, field %s: the domain has no value to change to", id, f.Key())
 			}
-			c.Fields = append(c.Fields, cycledField{Path: abstraction.JSONPath(f.Path), Values: values})
+			c.Fields = append(c.Fields, cycledField{Path: abstraction.JSONPath(f.Path), Values: values, Keyed: KeyedOf(r, f.Path)})
 		}
 		if len(c.Fields) == 0 {
 			return nil, fmt.Errorf("changed object %s has no declared field with a value domain", id)
@@ -466,10 +477,11 @@ func readerEnvironment(pkg string, spec abstraction.Spec, changed, cached []stri
 		Header     string
 		Package    string
 		Deliver    string
+		Keyed      bool
 		Changes    []changedObject
 		Sets       []valueChange
 		Deliveries []deliveredObject
-	}{Header, pkg, DeliverCacheEvent, changes, sets, deliveries})
+	}{Header, pkg, DeliverCacheEvent, envKeyed(changes, sets), changes, sets, deliveries})
 }
 
 const readerEnvironmentTemplate = `{{.Header}}
@@ -486,6 +498,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+{{- if .Keyed}}
+
+	"github.com/phoban01/generative-architecture/pkg/keyedfield"
+{{- end}}
 {{- if .Deliveries}}
 
 	"github.com/phoban01/generative-architecture/pkg/replaycache"
@@ -505,9 +521,13 @@ func ApplyEnvironment(ctx context.Context, api client.Client{{if .Deliveries}}, 
 			return true, err
 		}
 {{- range .Fields}}
-		if err := environmentCycle(obj, []any{ {{- range $i, $v := .Values}}{{if $i}}, {{end}}{{$v}}{{end -}} }, {{path .Path}}); err != nil {
+{{- if .Keyed.Keyed}}
+		{{keyedCycle .Keyed (anyList .Values)}}
+{{- else}}
+		if err := environmentCycle(obj, {{anyList .Values}}, {{path .Path}}); err != nil {
 			return true, err
 		}
+{{- end}}
 {{- end}}
 		return true, api.Update(ctx, obj)
 {{- end}}
@@ -518,9 +538,13 @@ func ApplyEnvironment(ctx context.Context, api client.Client{{if .Deliveries}}, 
 		if err != nil {
 			return true, err
 		}
+{{- if .Keyed.Keyed}}
+		{{keyedSet .Keyed .Value}}
+{{- else}}
 		if err := unstructured.SetNestedField(obj.Object, {{.Value}}, {{path .Path}}); err != nil {
 			return true, err
 		}
+{{- end}}
 		return true, api.Update(ctx, obj)
 {{- end}}
 {{- if .Deliveries}}
@@ -565,13 +589,17 @@ func environmentCycle(obj *unstructured.Unstructured, values []any, path ...stri
 	if err != nil {
 		return err
 	}
-	next := values[0]
+	return unstructured.SetNestedField(obj.Object, environmentNext(current, values), path...)
+}{{end}}
+
+// environmentNext is the value after current in values, or the first
+// value when current is not among them.
+func environmentNext(current any, values []any) any {
 	for i, v := range values {
 		if v == current {
-			next = values[(i+1)%len(values)]
-			break
+			return values[(i+1)%len(values)]
 		}
 	}
-	return unstructured.SetNestedField(obj.Object, next, path...)
-}{{end}}
+	return values[0]
+}
 `

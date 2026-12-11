@@ -78,3 +78,14 @@ func environmentRead(ctx context.Context, reader client.Reader, gvk schema.Group
 	}
 	return obj, nil
 }
+
+// environmentNext is the value after current in values, or the first
+// value when current is not among them.
+func environmentNext(current any, values []any) any {
+	for i, v := range values {
+		if v == current {
+			return values[(i+1)%len(values)]
+		}
+	}
+	return values[0]
+}

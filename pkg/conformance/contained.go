@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,12 +44,33 @@ type Pending interface {
 	Complete(ctx context.Context, inject bool) (string, error)
 }
 
+// Ambiguous is a Pending whose call may complete one of several effects:
+// an inner call of a helper shape that several shapes of the resource
+// cover, or a read with a descriptor of its own that a shape covers too
+// (ADR-0017). The replay keeps the candidates the model admits, completes
+// the call under all of them and steps the frontier under each; the
+// next observation prunes the wrong ones.
+type Ambiguous interface {
+	Pending
+	// Candidates lists the effects the call may complete; Effect is the
+	// first of them.
+	Candidates() []string
+	// CompleteCandidates executes the call, or injects a transient error
+	// instead when inject is set, as each of the admitted effects, and
+	// names the outcome the result classifies as for each.
+	CompleteCandidates(ctx context.Context, admitted []string, inject bool) (map[string]string, error)
+}
+
 // EffectEvent is one effect outcome action of the model: the effect it
 // completes, the outcome it names and whether it injects an error.
 type EffectEvent struct {
 	Effect  string
 	Outcome string
 	Error   bool
+	// Silent marks a success outcome the implementation reaches without a
+	// call, so the replay cannot observe it: the frontier closes under it
+	// as under a process step (ADR-0017).
+	Silent bool
 }
 
 // Schedule classifies the actions of a model for a contained replay.
@@ -231,7 +253,7 @@ func (c *contained) classify() error {
 			c.kinds[a.Name] = kindBegin
 		case c.finish[a.Name]:
 			c.kinds[a.Name] = kindFinish
-		case c.sched.Effects[a.Name].Effect != "" && c.sched.Unobserved[c.sched.Effects[a.Name].Effect]:
+		case c.sched.Effects[a.Name].Effect != "" && (c.sched.Unobserved[c.sched.Effects[a.Name].Effect] || c.sched.Effects[a.Name].Silent):
 			c.kinds[a.Name] = kindStep
 		case c.sched.Effects[a.Name].Effect != "":
 			c.kinds[a.Name] = kindEffect
@@ -331,15 +353,16 @@ func (c *contained) invoke(ctx context.Context, frontier []map[string]any, trace
 		return nil, fail("", begin, event, fmt.Errorf("adapter step %d (%s): %w", begin, event, err))
 	}
 	c.report.Coverage[event]++
-	// The trace's injected errors, per effect, in order.
-	injections := map[string][]bool{}
+	// The trace's effect events in order; the next one of the effect a
+	// call completes says whether to inject its error.
+	var upcoming []EffectEvent
 	last := end
 	if last < 0 {
 		last = len(trace.States)
 	}
 	for i := begin + 1; i < last; i++ {
-		if e, ok := c.sched.Effects[trace.States[i].Event]; ok {
-			injections[e.Effect] = append(injections[e.Effect], e.Error)
+		if e, ok := c.sched.Effects[trace.States[i].Event]; ok && !e.Silent {
+			upcoming = append(upcoming, e)
 		}
 	}
 	frontier = next
@@ -369,22 +392,48 @@ func (c *contained) invoke(ctx context.Context, frontier []map[string]any, trace
 			return c.observe(ctx, next, begin, finish)
 		}
 		effectID := pending.Effect()
+		candidates := []string{effectID}
+		amb, ambiguous := pending.(Ambiguous)
+		if ambiguous && len(amb.Candidates()) > 0 {
+			candidates = amb.Candidates()
+		}
+		var admitted []string
+		for _, id := range candidates {
+			if c.admits(frontier, id) {
+				admitted = append(admitted, id)
+			}
+		}
+		if len(admitted) == 0 {
+			performs := effectID
+			if len(candidates) > 1 {
+				performs = "one of " + strings.Join(candidates, ", ")
+			}
+			return nil, fail(CategoryConformance, begin, event, fmt.Errorf("invocation at step %d performs %s; the model admits %s", begin, performs, c.admitted(frontier)))
+		}
 		inject := false
-		if queue := injections[effectID]; len(queue) > 0 {
-			inject, injections[effectID] = queue[0], queue[1:]
+		for i, e := range upcoming {
+			if slices.Contains(admitted, e.Effect) {
+				inject = e.Error
+				upcoming = slices.Delete(upcoming, i, i+1)
+				break
+			}
 		}
-		if !c.admits(frontier, effectID) {
-			return nil, fail(CategoryConformance, begin, event, fmt.Errorf("invocation at step %d performs %s; the model admits %s", begin, effectID, c.admitted(frontier)))
+		var outcomes map[string]string
+		if ambiguous {
+			outcomes, err = amb.CompleteCandidates(ctx, admitted, inject)
+		} else {
+			var outcome string
+			outcome, err = pending.Complete(ctx, inject)
+			outcomes = map[string]string{effectID: outcome}
 		}
-		outcome, err := pending.Complete(ctx, inject)
 		if err != nil {
-			return nil, fail("", begin, event, fmt.Errorf("invocation at step %d, effect %s: %w", begin, effectID, err))
+			return nil, fail("", begin, event, fmt.Errorf("invocation at step %d, effect %s: %w", begin, strings.Join(admitted, " or "), err))
 		}
 		var next []map[string]any
 		applied := ""
 		for _, a := range c.actions {
 			e := c.sched.Effects[a.Name]
-			if e.Effect != effectID || e.Outcome != outcome {
+			if o, ok := outcomes[e.Effect]; !ok || e.Outcome != o {
 				continue
 			}
 			states, err := c.step(frontier, a.Name)
@@ -398,7 +447,11 @@ func (c *contained) invoke(ctx context.Context, frontier []map[string]any, trace
 			next = append(next, states...)
 		}
 		if len(next) == 0 {
-			return nil, fail(CategoryConformance, begin, event, fmt.Errorf("invocation at step %d: effect %s completed with %s, which the model does not admit here", begin, effectID, outcome))
+			var completed []string
+			for _, id := range admitted {
+				completed = append(completed, id+" with "+outcomes[id])
+			}
+			return nil, fail(CategoryConformance, begin, event, fmt.Errorf("invocation at step %d: effect %s, which the model does not admit here", begin, strings.Join(completed, " or ")))
 		}
 		if err := c.safety(next, begin, applied); err != nil {
 			return nil, err

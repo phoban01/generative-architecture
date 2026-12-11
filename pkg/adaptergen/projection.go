@@ -30,6 +30,8 @@ type Projection struct {
 	// as the ID of the object with that name, or as the name itself when no
 	// object has it.
 	Identities []Identity
+	// Keyed says how a value that lives in a list is read (ADR-0017).
+	Keyed KeyedField
 	// Reader names the client.Reader parameter a reader projection reads
 	// the object through: ReaderAPI (the default when empty) or ReaderCache.
 	// Dynamic-client projections accept only the default.
@@ -94,7 +96,7 @@ func FromAbstraction(a abstraction.Abstraction) []Projection {
 // abstraction derives its state variable; a predicate field projects as a
 // comparison. The field must be valid (abstraction.Validate).
 func fieldProjection(r abstraction.Resource, o abstraction.Object, key ir.ObjectRef, f abstraction.Field) Projection {
-	p := Projection{State: abstraction.FieldVariable(r.GVK.Kind, o.ID, f), Resource: r.GVK, Key: key, JSONPath: abstraction.JSONPath(f.Path), Type: f.Type}
+	p := Projection{State: abstraction.FieldVariable(r.GVK.Kind, o.ID, f), Resource: r.GVK, Key: key, JSONPath: abstraction.JSONPath(f.Path), Type: f.Type, Keyed: KeyedOf(r, f.Path)}
 	if f.Equals != "" {
 		p.Equals, _ = f.Compared()
 		p.Compare = true
@@ -124,6 +126,8 @@ type projectedField struct {
 	// projects as the IDs of the objects its entries name.
 	List       bool
 	Identities []Identity
+	// Keyed reads the value from a list of the object (ADR-0017).
+	Keyed KeyedField
 }
 
 var accessors = map[string]struct{ read, zero string }{
@@ -184,7 +188,14 @@ func groupProjections(ps []Projection) ([]projectedObject, error) {
 			objects[i].Exists = append(objects[i].Exists, p.State)
 			continue
 		}
-		f := projectedField{State: p.State, Path: append([]string(nil), p.JSONPath...), Read: acc.read, Zero: acc.zero}
+		f := projectedField{State: p.State, Path: append([]string(nil), p.JSONPath...), Read: acc.read, Zero: acc.zero, Keyed: p.Keyed}
+		if p.Keyed.Keyed != "" {
+			if p.Compare || p.Type != p.Keyed.goType() {
+				return nil, fmt.Errorf("projection %s: a %s field is a plain %s, got %s", p.State, p.Keyed.Keyed, p.Keyed.goType(), p.Type)
+			}
+			objects[i].Fields = append(objects[i].Fields, f)
+			continue
+		}
 		if p.Type == abstraction.TypeList {
 			if p.Compare {
 				return nil, fmt.Errorf("projection %s: a list is not a predicate", p.State)
@@ -239,8 +250,9 @@ func GenerateProjection(pkg string, ps []Projection) ([]byte, error) {
 	return render("projection", projectionTemplate, struct {
 		Header  string
 		Package string
+		Keyed   bool
 		Objects []projectedObject
-	}{Header, pkg, objects})
+	}{Header, pkg, anyKeyed(objects), objects})
 }
 
 const projectionTemplate = `{{.Header}}
@@ -257,6 +269,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
+{{- if .Keyed}}
+
+	"github.com/phoban01/generative-architecture/pkg/keyedfield"
+{{- end}}
 )
 
 // Project reads the projected state of every declared object through api,
@@ -281,11 +297,15 @@ func Project(ctx context.Context, api dynamic.Interface, mapper meta.RESTMapper)
 {{- if .Fields}}
 		if found {
 {{- range .Fields}}
+{{- if .Keyed.Keyed}}
+			state[{{q .State}}] = {{keyedRead .Keyed}}
+{{- else}}
 			if v, ok, err := unstructured.{{.Read}}(obj.Object, {{path .Path}}); err != nil {
 				return nil, fmt.Errorf("%s: %w", {{q .State}}, err)
 			} else if ok {
 				state[{{q .State}}] = {{if .List}}projectIdentities(v, []projectIdentity{ {{- range .Identities}}{Namespace: {{q .Key.Namespace}}, Name: {{q .Key.Name}}, ID: {{q .ID}}}, {{end -}} }){{else}}v{{if .Compare}} == {{.Compare}}{{end}}{{end}}
 			}
+{{- end}}
 {{- end}}
 		}
 {{- end}}

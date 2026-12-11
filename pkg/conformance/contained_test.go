@@ -260,3 +260,103 @@ func TestReplayContainedUnobservedEffect(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A silent outcome is a free step: the implementation that skips the call
+// and the one that makes it both conform, and the trace's silent events
+// inject nothing (ADR-0017).
+func TestReplayContainedSilentOutcome(t *testing.T) {
+	m := choiceModel(t, "5")
+	sched := choiceSchedule
+	sched.Effects = map[string]conformance.EffectEvent{}
+	for k, v := range choiceSchedule.Effects {
+		sched.Effects[k] = v
+	}
+	sched.Effects["read_found"] = conformance.EffectEvent{Effect: "read", Outcome: "found", Silent: true}
+	trace, err := conformance.Scenario(m, "begin", "node1_branch", "read_found", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, effects := range [][]string{nil, {"read"}} {
+		r, err := conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: effects, result: "finish"}, []string{"x", "processing"}, sched)
+		if err != nil {
+			t.Fatalf("effects %v: %v", effects, err)
+		}
+		if !r.Pinned || r.Steps != 6 {
+			t.Fatalf("effects %v: report %+v", effects, r)
+		}
+	}
+	// After the silent step the model admits a read from the state before
+	// it, but not a second one.
+	_, err = conformance.ReplayContained(context.Background(), m, trace, &scripted{effects: []string{"read", "read"}, result: "finish"}, []string{"x", "processing"}, sched)
+	if err == nil || !strings.Contains(err.Error(), "performs read; the model admits") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// ambiguous is a scripted pending whose call may complete several effects.
+type ambiguous struct {
+	scriptedPending
+	candidates []string
+	chosen     string
+}
+
+func (a *ambiguous) Candidates() []string { return a.candidates }
+func (a *ambiguous) CompleteCandidates(ctx context.Context, admitted []string, inject bool) (map[string]string, error) {
+	a.chosen = strings.Join(admitted, ",")
+	out := map[string]string{}
+	for _, id := range admitted {
+		a.effect = id
+		o, err := a.scriptedPending.Complete(ctx, inject)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = o
+	}
+	return out, nil
+}
+
+type ambiguousAdapter struct {
+	scripted
+	pending *ambiguous
+}
+
+func (a *ambiguousAdapter) Next(ctx context.Context) (conformance.Pending, string, error) {
+	if a.running && a.i == 0 && a.pending != nil {
+		a.i++
+		return a.pending, "", nil
+	}
+	return a.scripted.Next(ctx)
+}
+
+// An ambiguous call completes under every candidate the model admits and
+// the frontier keeps each branch; no admitted candidate is a finding
+// (ADR-0017). The lazy choice leaves both branches in the frontier, so
+// write and read are both admitted.
+func TestReplayContainedResolvesCandidates(t *testing.T) {
+	m := choiceModel(t, "5")
+	trace, err := conformance.Scenario(m, "begin", "node1_branch", "read_found", "node4_return", "finish", "bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &ambiguousAdapter{scripted: scripted{effects: []string{"x"}, result: "finish"}}
+	a.pending = &ambiguous{scriptedPending: scriptedPending{s: &a.scripted, effect: "other"}, candidates: []string{"other", "read"}}
+	r, err := conformance.ReplayContained(context.Background(), m, trace, a, []string{"x", "processing"}, choiceSchedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Pinned || a.pending.chosen != "read" {
+		t.Fatalf("report %+v, chosen %q", r, a.pending.chosen)
+	}
+	a = &ambiguousAdapter{scripted: scripted{effects: []string{"x"}, result: "finish"}}
+	a.pending = &ambiguous{scriptedPending: scriptedPending{s: &a.scripted, effect: "other"}, candidates: []string{"other", "another"}}
+	_, err = conformance.ReplayContained(context.Background(), m, trace, a, []string{"x", "processing"}, choiceSchedule)
+	if err == nil || !strings.Contains(err.Error(), "performs one of other, another; the model admits") {
+		t.Fatalf("got %v", err)
+	}
+	a = &ambiguousAdapter{scripted: scripted{effects: []string{"x"}, result: "finish"}}
+	a.pending = &ambiguous{scriptedPending: scriptedPending{s: &a.scripted, effect: "write"}, candidates: []string{"write", "read"}}
+	_, err = conformance.ReplayContained(context.Background(), m, trace, a, []string{"x", "processing"}, choiceSchedule)
+	if err != nil || a.pending.chosen != "write,read" {
+		t.Fatalf("both branches must be kept: %v, chosen %q", err, a.pending.chosen)
+	}
+}

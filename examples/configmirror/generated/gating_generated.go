@@ -24,12 +24,14 @@ type Boundary struct {
 
 // BoundaryOutcome is one outcome of an effect of process configmirror-reconcile by the
 // event that names it. Inject is set for a transient outcome, which the
-// replay injects instead of executing the call.
+// replay injects instead of executing the call. Silent is set for an
+// outcome the implementation reaches without a call (ADR-0017).
 type BoundaryOutcome struct {
 	Event   string
 	Effect  string
 	Outcome string
 	Inject  bool
+	Silent  bool
 }
 
 // boundaryOutcomes lists the boundary events of process configmirror-reconcile.
@@ -93,23 +95,29 @@ var boundaryTargets = map[string]effect.Key{
 }
 
 // CheckBoundary requires a pending boundary to be an effect of process
-// configmirror-reconcile and, when the effect addresses one declared object, to address
-// it. A mismatched boundary is left pending for the caller to release by
-// cancelling the invocation context.
+// configmirror-reconcile, or when the call may complete several effects (ADR-0017) every
+// candidate to be one, and an effect that addresses one declared object
+// to address it. A mismatched boundary is left pending for the caller to
+// release by cancelling the invocation context.
 func CheckBoundary(b *effect.Boundary) error {
-	id := b.Call.Descriptor.ID
-	known := false
-	for _, o := range boundaryOutcomes {
-		if o.Effect == id {
-			known = true
-			break
+	ids := []string{b.Call.Descriptor.ID}
+	for _, d := range b.Call.Candidates {
+		ids = append(ids, d.ID)
+	}
+	for _, id := range ids {
+		known := false
+		for _, o := range boundaryOutcomes {
+			if o.Effect == id {
+				known = true
+				break
+			}
 		}
-	}
-	if !known {
-		return fmt.Errorf("effect %s is not an effect of process configmirror-reconcile", id)
-	}
-	if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
-		return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
+		if !known {
+			return fmt.Errorf("effect %s is not an effect of process configmirror-reconcile", id)
+		}
+		if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
+			return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
+		}
 	}
 	return nil
 }
@@ -129,6 +137,11 @@ func CompleteBoundary(ctx context.Context, b *effect.Boundary, inject bool) (Bou
 	id := b.Call.Descriptor.ID
 	return Boundary{Effect: id, Outcome: boundaryOutcome(id, result.Err), Result: result}, nil
 }
+
+// ClassifyBoundary names the outcome of effect effectID that err, the
+// error of its completed call or of a helper invocation (ADR-0017),
+// classifies as.
+func ClassifyBoundary(effectID string, err error) string { return boundaryOutcome(effectID, err) }
 
 // boundaryOutcome classifies the error of a completed call of an effect by
 // the outcomes of the effect's summary: the success outcome for no error,

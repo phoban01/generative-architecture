@@ -172,6 +172,9 @@ type BoundaryEvent struct {
 	Effect  string
 	Outcome string
 	Class   string
+	// Silent marks a success outcome the implementation reaches without a
+	// call, so no result classifies as it (ADR-0017).
+	Silent bool
 }
 
 // Error classes of an outcome, as the summaries name them.
@@ -195,6 +198,7 @@ type boundaryCase struct {
 	Effect  string
 	Outcome string
 	Inject  bool
+	Silent  bool
 }
 
 // boundaryEffect is one effect of the process with its outcomes by class:
@@ -302,13 +306,17 @@ func boundaryCases(p ir.Process, events []BoundaryEvent, targets map[string]ir.O
 		// performed at several nodes do; one outcome per class suffices.
 		if !outcomes[ev.Effect+"/"+ev.Outcome] {
 			outcomes[ev.Effect+"/"+ev.Outcome] = true
-			switch ev.Class {
-			case "":
+			switch {
+			case ev.Silent:
+				if ev.Class != "" {
+					return nil, nil, fmt.Errorf("process %s: boundary event %s is silent and has error class %q", p.ID, ev.Name, ev.Class)
+				}
+			case ev.Class == "":
 				if e.Success != "" && e.Success != ev.Outcome {
 					return nil, nil, fmt.Errorf("process %s: effect %s has two success outcomes, %s and %s", p.ID, ev.Effect, e.Success, ev.Outcome)
 				}
 				e.Success = ev.Outcome
-			case classTransient:
+			case ev.Class == classTransient:
 				if e.Transient != "" && e.Transient != ev.Outcome {
 					return nil, nil, fmt.Errorf("process %s: effect %s has two transient outcomes, %s and %s", p.ID, ev.Effect, e.Transient, ev.Outcome)
 				}
@@ -321,7 +329,7 @@ func boundaryCases(p ir.Process, events []BoundaryEvent, targets map[string]ir.O
 				e.Classes = append(e.Classes, struct{ Check, Outcome string }{check, ev.Outcome})
 			}
 		}
-		cases = append(cases, boundaryCase{Name: ev.Name, Effect: ev.Effect, Outcome: ev.Outcome, Inject: ev.Class == classTransient})
+		cases = append(cases, boundaryCase{Name: ev.Name, Effect: ev.Effect, Outcome: ev.Outcome, Inject: ev.Class == classTransient, Silent: ev.Silent})
 	}
 	var out []boundaryEffect
 	for _, e := range ordered {
@@ -395,18 +403,20 @@ type Boundary struct {
 
 // BoundaryOutcome is one outcome of an effect of process {{.ID}} by the
 // event that names it. Inject is set for a transient outcome, which the
-// replay injects instead of executing the call.
+// replay injects instead of executing the call. Silent is set for an
+// outcome the implementation reaches without a call (ADR-0017).
 type BoundaryOutcome struct {
 	Event   string
 	Effect  string
 	Outcome string
 	Inject  bool
+	Silent  bool
 }
 
 // boundaryOutcomes lists the boundary events of process {{.ID}}.
 var boundaryOutcomes = map[string]BoundaryOutcome{
 {{- range .Cases}}
-	{{q .Name}}: {Event: {{q .Name}}, Effect: {{q .Effect}}, Outcome: {{q .Outcome}}, Inject: {{.Inject}}},
+	{{q .Name}}: {Event: {{q .Name}}, Effect: {{q .Effect}}, Outcome: {{q .Outcome}}, Inject: {{.Inject}}{{if .Silent}}, Silent: true{{end}}},
 {{- end}}
 }
 
@@ -457,23 +467,29 @@ var boundaryTargets = map[string]effect.Key{
 }
 
 // CheckBoundary requires a pending boundary to be an effect of process
-// {{.ID}} and, when the effect addresses one declared object, to address
-// it. A mismatched boundary is left pending for the caller to release by
-// cancelling the invocation context.
+// {{.ID}}, or when the call may complete several effects (ADR-0017) every
+// candidate to be one, and an effect that addresses one declared object
+// to address it. A mismatched boundary is left pending for the caller to
+// release by cancelling the invocation context.
 func CheckBoundary(b *effect.Boundary) error {
-	id := b.Call.Descriptor.ID
-	known := false
-	for _, o := range boundaryOutcomes {
-		if o.Effect == id {
-			known = true
-			break
+	ids := []string{b.Call.Descriptor.ID}
+	for _, d := range b.Call.Candidates {
+		ids = append(ids, d.ID)
+	}
+	for _, id := range ids {
+		known := false
+		for _, o := range boundaryOutcomes {
+			if o.Effect == id {
+				known = true
+				break
+			}
 		}
-	}
-	if !known {
-		return fmt.Errorf("effect %s is not an effect of process {{.ID}}", id)
-	}
-	if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
-		return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
+		if !known {
+			return fmt.Errorf("effect %s is not an effect of process {{.ID}}", id)
+		}
+		if key, pinned := boundaryTargets[id]; pinned && b.Call.Key != key {
+			return fmt.Errorf("effect %s: unexpected object key %+v", id, b.Call.Key)
+		}
 	}
 	return nil
 }
@@ -493,6 +509,11 @@ func CompleteBoundary(ctx context.Context, b *effect.Boundary, inject bool) (Bou
 	id := b.Call.Descriptor.ID
 	return Boundary{Effect: id, Outcome: boundaryOutcome(id, result.Err), Result: result}, nil
 }
+
+// ClassifyBoundary names the outcome of effect effectID that err, the
+// error of its completed call or of a helper invocation (ADR-0017),
+// classifies as.
+func ClassifyBoundary(effectID string, err error) string { return boundaryOutcome(effectID, err) }
 
 // boundaryOutcome classifies the error of a completed call of an effect by
 // the outcomes of the effect's summary: the success outcome for no error,

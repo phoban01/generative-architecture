@@ -10,6 +10,7 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/ir"
 	"github.com/phoban01/generative-architecture/pkg/krm"
 	"github.com/phoban01/generative-architecture/pkg/project"
+	"github.com/phoban01/generative-architecture/pkg/report"
 )
 
 // capaDir holds the project documents of the pinned Cluster API Provider
@@ -210,6 +211,19 @@ func TestExternalCAPACluster(t *testing.T) {
 	stderr.Reset()
 	if err := run([]string{"--strict", "--project", projectPath, "--out", out, "check"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "check passed") {
 		t.Fatalf("arch check: %v\n%s%s", err, stdout.String(), stderr.String())
+	}
+	// The replay drives the reconciler through the sampled traces with the
+	// helper shapes observed (ADR-0017). The five service calls on concrete
+	// types stay unobserved, so the report is incomplete, not failed.
+	t.Setenv(libraryEnv, filepath.Join("..", ".."))
+	stdout.Reset()
+	stderr.Reset()
+	if err := run([]string{"--project", projectPath, "--out", out, "replay"}, &stdout, &stderr); err != nil {
+		t.Fatalf("arch replay: %v\n%s%s", err, stdout.String(), stderr.String())
+	}
+	v := readVerification(t, filepath.Join(out, replayReport))
+	if v.Result != report.Incomplete || v.Replay == nil || v.Replay.Pinned+v.Replay.Contained != v.Traces || len(v.Findings) != 1 || v.Findings[0].Category != report.CategoryUnsupported {
+		t.Fatalf("replay %s: %d traces, replay %+v, findings %+v", v.Result, v.Traces, v.Replay, v.Findings)
 	}
 }
 

@@ -99,7 +99,10 @@ type controllerOutput struct {
 	scalars           map[string]bool
 	passthrough       []adaptergen.ReplayPassthrough
 	passthroughReason string
-	pkgName           string
+	// clusterScoped marks the catalog kinds without a namespace, so the
+	// replay's REST mapper scopes them as the API does.
+	clusterScoped map[ir.GVK]bool
+	pkgName       string
 }
 
 // name is the controller's name in the runtime model and in the composed
@@ -253,6 +256,12 @@ func generateController(projectPath string, p project.Project, c ir.Controller, 
 		return controllerOutput{}, fmt.Errorf("controller %s: %w", c.ID, err)
 	}
 	out := controllerOutput{controller: c, decl: decl, spec: spec, effects: effects, program: *program, goTypes: x.goTypes, fields: receiverFields(l, c.Receiver), clocks: clockFields(l, c.Receiver), scalars: scalarFields(l, c.Receiver), pkgName: l.Package.Name}
+	out.clusterScoped = map[ir.GVK]bool{}
+	for _, e := range cat.Entries() {
+		if e.Scope == ir.Cluster {
+			out.clusterScoped[e.GVK] = true
+		}
+	}
 	ext := externalEffects(c, *program, external)
 	out.gates, out.unobserved = gateFields(l, c.Receiver, ext)
 	if out.passthrough, out.passthroughReason, err = passthroughTypes(l, decl, cat, p.Dir); err != nil {

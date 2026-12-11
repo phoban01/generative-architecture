@@ -1,0 +1,12 @@
+# The base manifest of the owning Cluster the model abstracts as cluster.
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: prod
+  namespace: default
+spec:
+  paused: false
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: AWSCluster
+    name: prod

@@ -1,0 +1,20 @@
+# The base manifest of the AWSCluster the model abstracts as ac. It carries
+# what the abstraction does not select: the region the scope needs and the
+# fields of the Paused condition the pause check compares.
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+kind: AWSCluster
+metadata:
+  name: prod
+  namespace: default
+  ownerReferences:
+    - apiVersion: cluster.x-k8s.io/v1beta2
+      kind: Cluster
+      name: prod
+      uid: 00000000-0000-0000-0000-000000000001
+spec:
+  region: us-west-2
+status:
+  conditions:
+    - type: Paused
+      status: "False"
+      reason: NotPaused

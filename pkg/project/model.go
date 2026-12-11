@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -31,6 +32,10 @@ type Controller struct {
 	// runtime's priority queue) or fifo (client-go's rate-limited queue).
 	Queue      string `yaml:"queue,omitempty"`
 	RetryTicks int    `yaml:"retryTicks"`
+	// AfterTicks is the delay, in model ticks, of a requeue the reconciler
+	// asks for with RequeueAfter; one tick is one second of the delay. It
+	// defaults to RetryTicks.
+	AfterTicks int `yaml:"afterTicks,omitempty"`
 	// Key is the abstraction object the reconcile request addresses.
 	Key string `yaml:"key"`
 	// Effects names the effect of each client method the reconciler calls.
@@ -93,6 +98,10 @@ type Replay struct {
 	Clock       string        `yaml:"clock,omitempty"`
 	Instant     string        `yaml:"instant,omitempty"`
 	Passthrough []Passthrough `yaml:"passthrough,omitempty"`
+	// Objects lists YAML base manifests of abstracted objects, relative to
+	// the project document; a fixture starts from its manifest and applies
+	// the initial values on top (ADR-0017).
+	Objects []string `yaml:"objects,omitempty"`
 }
 
 // Passthrough is one kind the replay serves outside the model. Type is
@@ -182,6 +191,9 @@ func (s Spec) validateModel() error {
 		if c.Workers <= 0 || c.RetryTicks <= 0 {
 			return fmt.Errorf("%s: workers and retryTicks must be positive, got %d and %d", at, c.Workers, c.RetryTicks)
 		}
+		if c.AfterTicks < 0 {
+			return fmt.Errorf("%s: afterTicks must not be negative, got %d", at, c.AfterTicks)
+		}
 		if c.Key == "" {
 			return fmt.Errorf("%s: key must name the abstraction object the reconcile request addresses", at)
 		}
@@ -252,8 +264,8 @@ func (s Spec) validateModel() error {
 			}
 		}
 		if r := c.Replay; r != nil {
-			if r.Clock == "" && r.Instant == "" && len(r.Passthrough) == 0 {
-				return fmt.Errorf("%s: replay declares nothing; name a clock field and its instant, or a passthrough kind", at)
+			if r.Clock == "" && r.Instant == "" && len(r.Passthrough) == 0 && len(r.Objects) == 0 {
+				return fmt.Errorf("%s: replay declares nothing; name a clock field and its instant, a passthrough kind or a base manifest", at)
 			}
 			if r.Clock != "" && !identifier.MatchString(r.Clock) {
 				return fmt.Errorf("%s: replay clock %q must be a field name", at, r.Clock)
@@ -263,6 +275,11 @@ func (s Spec) validateModel() error {
 			}
 			if _, err := time.Parse(time.RFC3339Nano, r.Instant); r.Clock != "" && err != nil {
 				return fmt.Errorf("%s: replay instant %q must be an RFC 3339 time: %v", at, r.Instant, err)
+			}
+			for _, file := range r.Objects {
+				if file == "" || filepath.IsAbs(file) {
+					return fmt.Errorf("%s: replay object %q must be a path relative to the project document", at, file)
+				}
 			}
 			for _, p := range r.Passthrough {
 				dot := strings.LastIndex(p.Type, ".")

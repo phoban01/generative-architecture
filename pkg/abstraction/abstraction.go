@@ -505,3 +505,46 @@ func (a Abstraction) ChoiceValues(name string) ([]string, bool) {
 	}
 	return nil, false
 }
+
+// Keyed kinds of a field whose value lives in a list of the object
+// (ADR-0017): a finalizer's membership, a condition's status being True,
+// and the name of an owner reference.
+const (
+	KeyedFinalizer = "finalizer"
+	KeyedCondition = "condition"
+	KeyedOwnerName = "ownerName"
+)
+
+// Keyed reports whether the path selects a value of a list and how: the
+// kind and the list key (the finalizer, the condition type; empty for the
+// owner reference name). Annotations and labels are maps and need no
+// special access. Keyed accepts both the declared path and its JSONPath.
+func Keyed(path []string) (kind, key string) {
+	if len(path) != 3 {
+		return "", ""
+	}
+	last := path[2]
+	if k, ok := MapKey(last); ok {
+		last = k
+	}
+	switch {
+	case path[0] == "metadata" && path[1] == "finalizers":
+		return KeyedFinalizer, last
+	case path[0] == "status" && path[1] == "conditions":
+		return KeyedCondition, last
+	case path[0] == "metadata" && path[1] == "ownerReferences" && last == "name":
+		return KeyedOwnerName, ""
+	}
+	return "", ""
+}
+
+// OwnerKind returns the kind of the owner reference the resource declares
+// (a reference with owner set), or "" when it declares none.
+func (r Resource) OwnerKind() ir.GVK {
+	for _, ref := range r.References {
+		if ref.Owner {
+			return ref.TargetGVK
+		}
+	}
+	return ir.GVK{}
+}

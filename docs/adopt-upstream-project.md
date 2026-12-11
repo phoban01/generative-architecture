@@ -251,7 +251,11 @@ A module pinned by `spec.version` is read from the module cache and
 cannot require anything. Its adapter builds in a scratch module that
 requires the module at its version and the library at the version
 `arch` was built from. When `arch` is built from source, set
-`ARCH_LIBRARY` to the library's checkout.
+`ARCH_LIBRARY` to the library's checkout. The scratch module holds a
+writable copy of the pinned module when the reconciler has gates, since
+the module cache cannot be overlaid, and tidies through the proxy `arch`
+was run with: the combined module graph may need modules the cache
+lacks.
 
 The model's decisions are choices the environment makes, so the replay
 does not force the controller along a trace. It schedules the trace's

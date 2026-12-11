@@ -1029,15 +1029,17 @@ func passthroughTypes(l goflow.Loaded, decl project.Controller, cat *catalog.Cat
 			}
 		}
 		var gvk ir.GVK
+		clusterScoped := false
 		for _, e := range cat.Entries() {
 			if e.GVK.Kind == name && (gvk.Kind == "" || e.Storage) {
 				gvk = e.GVK
+				clusterScoped = e.Scope == ir.Cluster
 			}
 		}
 		if gvk.Kind == "" {
 			return nil, fmt.Sprintf("replay passthrough %s: the catalog has no kind %s", p.Type, name), nil
 		}
-		pt := adaptergen.ReplayPassthrough{Import: path, Name: name, Resource: gvk}
+		pt := adaptergen.ReplayPassthrough{Import: path, Name: name, Resource: gvk, ClusterScoped: clusterScoped}
 		for _, file := range p.Objects {
 			b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
 			if err != nil {
@@ -1062,4 +1064,60 @@ func passthroughTypes(l goflow.Loaded, decl project.Controller, cat *catalog.Cat
 		out = append(out, pt)
 	}
 	return out, "", nil
+}
+
+// replayManifests reads the base manifests of replay.objects and returns
+// them by the ID of the abstracted object each describes (ADR-0017). A
+// manifest that describes no abstracted object, or a second manifest of
+// one object, is a reason the adapter cannot be built.
+func replayManifests(decl project.Controller, dir string, abs abstraction.Abstraction) (map[string]string, string, error) {
+	if decl.Replay == nil || len(decl.Replay.Objects) == 0 {
+		return nil, "", nil
+	}
+	out := map[string]string{}
+	for _, file := range decl.Replay.Objects {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
+		if err != nil {
+			return nil, "", fmt.Errorf("replay object: %w", err)
+		}
+		var head struct {
+			APIVersion string `yaml:"apiVersion"`
+			Kind       string `yaml:"kind"`
+			Metadata   struct {
+				Namespace string `yaml:"namespace"`
+				Name      string `yaml:"name"`
+			} `yaml:"metadata"`
+		}
+		if err := yaml.Unmarshal(b, &head); err != nil {
+			return nil, "", fmt.Errorf("replay object %s: %w", file, err)
+		}
+		id := ""
+		for _, r := range abs.Spec.Resources {
+			if apiVersionOf(r.GVK) != head.APIVersion || r.GVK.Kind != head.Kind {
+				continue
+			}
+			for _, o := range r.Objects {
+				if o.Namespace == head.Metadata.Namespace && o.Name == head.Metadata.Name {
+					id = o.ID
+				}
+			}
+		}
+		if id == "" {
+			return nil, fmt.Sprintf("replay object %s describes %s %s %s/%s, which the abstraction does not declare", file, head.APIVersion, head.Kind, head.Metadata.Namespace, head.Metadata.Name), nil
+		}
+		if _, dup := out[id]; dup {
+			return nil, fmt.Sprintf("replay object %s describes %s, which another manifest already describes", file, id), nil
+		}
+		out[id] = string(b)
+	}
+	return out, "", nil
+}
+
+// apiVersionOf renders the apiVersion of a kind: group/version, or the
+// version alone for the core group.
+func apiVersionOf(g ir.GVK) string {
+	if g.Group == "" {
+		return g.Version
+	}
+	return g.Group + "/" + g.Version
 }

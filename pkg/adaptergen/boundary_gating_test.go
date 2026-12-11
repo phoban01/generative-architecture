@@ -118,3 +118,28 @@ func TestGenerateBoundaryGatingRejects(t *testing.T) {
 		}
 	}
 }
+
+// A silent outcome names no result: the effect still needs a success event
+// and the silent event is marked in the outcomes (ADR-0017). A boundary
+// whose call names candidates checks every candidate.
+func TestGenerateBoundaryGatingSilent(t *testing.T) {
+	events := append(boundaryEvents(), adaptergen.BoundaryEvent{Name: "readDatabase_noOwner", Effect: "readDatabase", Outcome: "noOwner", Silent: true})
+	src, err := adaptergen.GenerateBoundaryGating(fixture.Package, fixture.Process(), events, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typecheck(t, src)
+	for _, want := range []string{
+		`{Event: "readDatabase_noOwner", Effect: "readDatabase", Outcome: "noOwner", Inject: false, Silent: true},`,
+		`func ClassifyBoundary(effectID string, err error) string`,
+		"for _, d := range b.Call.Candidates {\n\t\tids = append(ids, d.ID)",
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("generated source lacks %q", want)
+		}
+	}
+	bad := append(boundaryEvents(), adaptergen.BoundaryEvent{Name: "readDatabase_odd", Effect: "readDatabase", Outcome: "odd", Class: "notFound", Silent: true})
+	if _, err := adaptergen.GenerateBoundaryGating(fixture.Package, fixture.Process(), bad, nil); err == nil || !strings.Contains(err.Error(), "is silent and has error class") {
+		t.Fatalf("a silent error outcome must be refused, got %v", err)
+	}
+}

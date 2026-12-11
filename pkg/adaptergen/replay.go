@@ -16,6 +16,9 @@ type ReplayType struct {
 	Import   string
 	Name     string
 	Resource ir.GVK
+	// ClusterScoped marks a kind without a namespace; the REST mapper of
+	// the fake API scopes it so (ADR-0017).
+	ClusterScoped bool
 }
 
 // ReplayObject is a fixture object that exists before a replay starts, with
@@ -33,6 +36,9 @@ type ReplayObject struct {
 	// in the cache so the list sees it, but nothing projects or delivers
 	// that copy, as the model reads only its existence (ADR-0011).
 	Listed bool
+	// Manifest is a YAML base manifest the object starts from; the fields
+	// apply on top of it (ADR-0017).
+	Manifest string
 }
 
 // ReplayIndex registers a field index on the replay's client: a List of
@@ -51,6 +57,8 @@ type ReplayValue struct {
 	Path    []string
 	Type    string
 	Literal string
+	// Keyed says how the value lives in a list of the object (ADR-0017).
+	Keyed KeyedField
 }
 
 // Field kinds of a replay reconciler: how the replay fills each struct
@@ -81,6 +89,11 @@ type ReplayField struct {
 	Key  ir.ObjectRef
 }
 
+// ReplayShape names a helper shape effect of the model (ADR-0017).
+type ReplayShape struct {
+	Effect, Shape string
+}
+
 // ReplayMain describes the replay program of one controller: the scheme,
 // the fixtures, the reconciler and the worker that drives it. The
 // generated program takes the generated model, replays each trace it is
@@ -96,7 +109,11 @@ type ReplayMain struct {
 	Gates       []ReplayGate
 	Unobserved  []string
 	Passthrough []ReplayPassthrough
-	Reconciler  struct {
+	// Shapes names the effects that are helper shapes of the summaries
+	// library: the replay groups the inner calls of one invocation into one
+	// effect and classifies them together (ADR-0017).
+	Shapes     []ReplayShape
+	Reconciler struct {
 		Import string
 		Name   string
 		Fields []ReplayField
@@ -147,10 +164,11 @@ type ReplayGateField struct {
 // the reads, and refuses a write to it. The Go type is registered in
 // the scheme with its list type.
 type ReplayPassthrough struct {
-	Import   string
-	Name     string
-	Resource ir.GVK
-	Objects  []string
+	Import        string
+	Name          string
+	Resource      ir.GVK
+	Objects       []string
+	ClusterScoped bool
 }
 
 // InjectFunc is the function GenerateReplayInject emits.
@@ -161,6 +179,7 @@ type replayImport struct{ Alias, Path string }
 type replayObject struct {
 	Resource        ir.GVK
 	Namespace, Name string
+	Manifest        string
 	Fields          []ReplayValue
 	Cached          bool
 	Listed          bool
@@ -172,32 +191,37 @@ type replayField struct {
 }
 
 type replayData struct {
-	Imports     []replayImport
-	Types       []struct{ GV, Expr, Object string }
-	Objects     []replayObject
-	Indexes     []struct{ Type, Field, OwnerKind string }
-	Cache       bool
-	Reconciler  string
-	Fields      []replayField
-	Actor       string
-	Key         ir.ObjectRef
-	RetryTicks  int
-	Queue       string
-	Contained   bool
-	Begin       string
-	Finish      []string
-	HasClock    bool
-	ClockSec    int64
-	ClockNsec   int64
-	ClockText   string
-	HasRecorder bool
+	Imports []replayImport
+	Types   []struct{ GV, Expr, Object, GVK, Scope string }
+	Objects []replayObject
+	Indexes []struct{ Type, Field, OwnerKind string }
+	Cache   bool
+	// HasManifests is set when an object starts from a base manifest.
+	HasManifests bool
+	// KeyedFixtures is set when a fixture sets a keyed field.
+	KeyedFixtures bool
+	Reconciler    string
+	Fields        []replayField
+	Actor         string
+	Key           ir.ObjectRef
+	RetryTicks    int
+	Queue         string
+	Contained     bool
+	Shapes        []ReplayShape
+	Begin         string
+	Finish        []string
+	HasClock      bool
+	ClockSec      int64
+	ClockNsec     int64
+	ClockText     string
+	HasRecorder   bool
 	// ReconcilerPkg and Injections call the inject function with the
 	// gate values; Unobserved and Passthrough feed the schedule and the
 	// client.
 	ReconcilerPkg string
 	Injections    []string
 	Unobserved    []string
-	Passthrough   []struct{ GV, Expr, GVK string }
+	Passthrough   []struct{ GV, Expr, GVK, Scope string }
 	Fixtures      []string
 }
 
@@ -242,7 +266,10 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 	if r.Contained && (r.Begin == "" || len(r.Finish) == 0) {
 		return nil, fmt.Errorf("replay: a contained replay needs the begin event and the finish events")
 	}
-	d := replayData{Reconciler: alias(r.Reconciler.Import) + "." + r.Reconciler.Name, Actor: r.Actor, Key: r.Key, RetryTicks: r.RetryTicks, Queue: r.Queue, Contained: r.Contained, Begin: r.Begin, Finish: r.Finish}
+	if len(r.Shapes) > 0 && !r.Contained {
+		return nil, fmt.Errorf("a replay with helper shapes must be contained (ADR-0017)")
+	}
+	d := replayData{Reconciler: alias(r.Reconciler.Import) + "." + r.Reconciler.Name, Actor: r.Actor, Key: r.Key, RetryTicks: r.RetryTicks, Queue: r.Queue, Contained: r.Contained, Begin: r.Begin, Finish: r.Finish, Shapes: r.Shapes}
 	if !r.Clock.IsZero() {
 		d.HasClock, d.ClockSec, d.ClockNsec, d.ClockText = true, r.Clock.Unix(), int64(r.Clock.Nanosecond()), r.Clock.UTC().Format(time.RFC3339Nano)
 	}
@@ -255,8 +282,10 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			return nil, fmt.Errorf("replay: resource %s is registered twice", t.Resource)
 		}
 		seen[t.Resource] = true
-		d.Types = append(d.Types, struct{ GV, Expr, Object string }{
-			GV: fmt.Sprintf("schema.GroupVersion{Group: %s, Version: %s}", strconv.Quote(t.Resource.Group), strconv.Quote(t.Resource.Version)),
+		d.Types = append(d.Types, struct{ GV, Expr, Object, GVK, Scope string }{
+			GV:    fmt.Sprintf("schema.GroupVersion{Group: %s, Version: %s}", strconv.Quote(t.Resource.Group), strconv.Quote(t.Resource.Version)),
+			GVK:   gvkLiteral(t.Resource),
+			Scope: restScope(t.ClusterScoped),
 			// The list type is registered with the kind, so a List of the
 			// kind resolves through the scheme (ADR-0011).
 			Expr:   "&" + alias(t.Import) + "." + t.Name + "{}, &" + alias(t.Import) + "." + t.Name + "List{}",
@@ -304,10 +333,14 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			default:
 				return nil, fmt.Errorf("replay: object %s/%s: field %s has type %q; string, bool, int or list(string) expected", o.Namespace, o.Name, strings.Join(f.Path, "."), f.Type)
 			}
+			if f.Keyed.Keyed != "" {
+				d.KeyedFixtures = true
+			}
 			fields = append(fields, f)
 		}
 		d.Cache = d.Cache || o.Cached || o.Listed
-		d.Objects = append(d.Objects, replayObject{Resource: o.Resource, Namespace: o.Namespace, Name: o.Name, Fields: fields, Cached: o.Cached, Listed: o.Listed, Variable: fmt.Sprintf("object%d", i)})
+		d.HasManifests = d.HasManifests || o.Manifest != ""
+		d.Objects = append(d.Objects, replayObject{Resource: o.Resource, Namespace: o.Namespace, Name: o.Name, Manifest: o.Manifest, Fields: fields, Cached: o.Cached, Listed: o.Listed, Variable: fmt.Sprintf("object%d", i)})
 	}
 	d.ReconcilerPkg = alias(r.Reconciler.Import)
 	qual := func(p *types.Package) string { return alias(p.Path()) }
@@ -364,10 +397,11 @@ func GenerateReplayMain(pkg string, r ReplayMain) ([]byte, error) {
 			return nil, fmt.Errorf("replay: passthrough %s is a registered resource", p.Resource)
 		}
 		seen[p.Resource] = true
-		d.Passthrough = append(d.Passthrough, struct{ GV, Expr, GVK string }{
-			GV:   fmt.Sprintf("schema.GroupVersion{Group: %s, Version: %s}", strconv.Quote(p.Resource.Group), strconv.Quote(p.Resource.Version)),
-			Expr: "&" + alias(p.Import) + "." + p.Name + "{}, &" + alias(p.Import) + "." + p.Name + "List{}",
-			GVK:  fmt.Sprintf("schema.GroupVersionKind{Group: %s, Version: %s, Kind: %s}", strconv.Quote(p.Resource.Group), strconv.Quote(p.Resource.Version), strconv.Quote(p.Resource.Kind)),
+		d.Passthrough = append(d.Passthrough, struct{ GV, Expr, GVK, Scope string }{
+			GV:    fmt.Sprintf("schema.GroupVersion{Group: %s, Version: %s}", strconv.Quote(p.Resource.Group), strconv.Quote(p.Resource.Version)),
+			Scope: restScope(p.ClusterScoped),
+			Expr:  "&" + alias(p.Import) + "." + p.Name + "{}, &" + alias(p.Import) + "." + p.Name + "List{}",
+			GVK:   fmt.Sprintf("schema.GroupVersionKind{Group: %s, Version: %s, Kind: %s}", strconv.Quote(p.Resource.Group), strconv.Quote(p.Resource.Version), strconv.Quote(p.Resource.Kind)),
 		})
 		d.Fixtures = append(d.Fixtures, p.Objects...)
 	}
@@ -430,6 +464,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/phoban01/generative-architecture/pkg/conformance"
@@ -437,9 +472,13 @@ import (
 	"github.com/phoban01/generative-architecture/pkg/effect"
 	"github.com/phoban01/generative-architecture/pkg/krm"
 	"github.com/phoban01/generative-architecture/pkg/model"
+{{- if .KeyedFixtures}}
+	"github.com/phoban01/generative-architecture/pkg/keyedfield"
+{{- end}}
 {{- if .Cache}}
 	"github.com/phoban01/generative-architecture/pkg/replaycache"
 {{- end}}
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -451,8 +490,9 @@ import (
 	"k8s.io/client-go/tools/record"
 {{- end}}
 {{- if .Passthrough}}
-	"strings"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+{{- end}}
+{{- if or .Passthrough .HasManifests}}
 	"sigs.k8s.io/yaml"
 {{- end}}
 {{range .Imports}}	{{.Alias}} {{q .Path}}
@@ -556,6 +596,10 @@ func replayTrace(m *model.Compiled, trace conformance.Trace, timeout time.Durati
 	var diverged []string
 	property := ""
 	if f, ok := conformance.AsFailure(err); ok {
+		if f.Category == conformance.CategoryConformance && a.returned != nil {
+			// Name the controller's error beside the finding.
+			f.Err = fmt.Errorf("%w; the controller returned: %v", f.Err, a.returned)
+		}
 		var violation *model.PropertyViolation
 		if errors.As(f.Err, &violation) {
 			property = violation.Property
@@ -588,6 +632,12 @@ type adapter struct {
 	cancel   context.CancelFunc
 	observed []string
 	done     chan invocationEnd
+	// held keeps the boundary or the end a shape invocation took from the
+	// gate that belongs to the next effect (ADR-0017).
+	held    *effect.Boundary
+	heldEnd *invocationEnd
+	// returned is the error the last invocation returned.
+	returned error
 }
 
 func newScheme() (*runtime.Scheme, error) {
@@ -605,18 +655,33 @@ func newScheme() (*runtime.Scheme, error) {
 {{end}}	return scheme, nil
 }
 
+// newMapper maps every kind of the scheme with its scope, as the API's
+// discovery would; the fake API's default mapper knows no kind.
+func newMapper() meta.RESTMapper {
+	mapper := meta.NewDefaultRESTMapper(nil)
+{{range .Types}}	mapper.Add({{.GVK}}, {{.Scope}})
+{{end}}{{range .Passthrough}}	mapper.Add({{.GVK}}, {{.Scope}})
+{{end}}	return mapper
+}
+
 // fixtures builds the objects that exist before the replay, with the
 // initial value of each selected field.
 func fixtures() ([]client.Object, []client.Object, error) {
 	var api, cache []client.Object
 {{range .Objects}}	{
 		obj := &unstructured.Unstructured{Object: map[string]any{}}
+{{if .Manifest}}		if err := yaml.Unmarshal([]byte({{q .Manifest}}), &obj.Object); err != nil {
+			return nil, nil, err
+		}
+{{end}}
 		obj.SetGroupVersionKind({{gvk .Resource}})
 		obj.SetNamespace({{q .Namespace}})
 		obj.SetName({{q .Name}})
-{{range .Fields}}		if err := unstructured.SetNestedField(obj.Object, {{if eq .Type "int"}}int64({{.Literal}}){{else}}{{.Literal}}{{end}}, {{path .Path}}); err != nil {
+{{range .Fields}}{{if .Keyed.Keyed}}		{{keyedSet .Keyed .Literal}}
+{{else}}		if err := unstructured.SetNestedField(obj.Object, {{if eq .Type "int"}}int64({{.Literal}}){{else}}{{.Literal}}{{end}}, {{path .Path}}); err != nil {
 			return nil, nil, err
 		}
+{{end}}
 {{end}}		api = append(api, obj)
 {{if or .Cached .Listed}}		cache = append(cache, obj.DeepCopy())
 {{end}}	}
@@ -646,7 +711,7 @@ func newAdapter(ctx context.Context, m *model.Compiled) (*adapter, error) {
 	// Every registered kind has a status subresource, as on an API server
 	// with the kinds the abstraction describes: a status update leaves the
 	// spec alone, and an update leaves the status alone.
-	a := &adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(subresources()...){{range .Indexes}}.WithIndex(&{{.Type}}{}, {{q .Field}}, indexOwner({{q .OwnerKind}})){{end}}.Build(), gate: effect.NewGate(), cancel: cancel}
+	a := &adapter{api: fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(newMapper()).WithObjects(objects...).WithStatusSubresource(subresources()...){{range .Indexes}}.WithIndex(&{{.Type}}{}, {{q .Field}}, indexOwner({{q .OwnerKind}})){{end}}.Build(), gate: effect.NewGate(), cancel: cancel}
 {{if .Cache}}	// The cache holds each object as the API delivered it, version included.
 	if a.cache, err = replaycache.New(scheme, cached...); err != nil {
 		cancel()
@@ -713,6 +778,8 @@ func indexOwner(kind string) client.IndexerFunc {
 type invocationEnd struct {
 	outcome string
 	err     error
+	// returned is the error the controller returned, nil for none.
+	returned error
 }
 
 // Begin starts an invocation and waits for its result in the background,
@@ -724,55 +791,153 @@ func (a *adapter) Begin(ctx context.Context) error {
 	a.done = make(chan invocationEnd, 1)
 	go func() {
 		err := a.worker.Wait()
-		a.done <- invocationEnd{outcome: a.worker.Outcome(), err: err}
+		a.done <- invocationEnd{outcome: a.worker.Outcome(), err: err, returned: a.worker.Err()}
 	}()
 	return nil
+}
+
+// take waits for the controller's next effect boundary or its return,
+// serving one a shape invocation held first.
+func (a *adapter) take(ctx context.Context) (*effect.Boundary, *invocationEnd, error) {
+	if a.held != nil {
+		b := a.held
+		a.held = nil
+		return b, nil, nil
+	}
+	if a.heldEnd != nil {
+		end := a.heldEnd
+		a.heldEnd = nil
+		return nil, end, nil
+	}
+	select {
+	case b := <-a.gate.Boundaries():
+		return b, nil, nil
+	case end := <-a.done:
+		return nil, &end, nil
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
 }
 
 // Next waits for the controller's next effect boundary or its return. A
 // boundary that is no effect of the process, or addresses the wrong
 // object, is a conformance failure.
 func (a *adapter) Next(ctx context.Context) (conformance.Pending, string, error) {
-	select {
-	case b := <-a.gate.Boundaries():
+	b, end, err := a.take(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	if b != nil {
 		if err := CheckBoundary(b); err != nil {
 			return nil, "", &conformance.Failure{Category: conformance.CategoryConformance, Err: err}
 		}
-		return pendingBoundary{b}, "", nil
-	case end := <-a.done:
-		if end.err != nil {
-			return nil, "", end.err
-		}
-		event, ok := RuntimeFinish(end.outcome)
-		if !ok {
-			return nil, "", fmt.Errorf("the controller returned %s, which no finish event of the model names", end.outcome)
-		}
-		return nil, event, nil
-	case <-ctx.Done():
-		return nil, "", ctx.Err()
+		return &pendingBoundary{a: a, b: b}, "", nil
 	}
+	a.returned = end.returned
+	if end.err != nil {
+		return nil, "", end.err
+	}
+	event, ok := RuntimeFinish(end.outcome)
+	if !ok {
+		return nil, "", fmt.Errorf("the controller returned %s, which no finish event of the model names", end.outcome)
+	}
+	return nil, event, nil
 }
 
-// pendingBoundary is an effect boundary the controller waits at.
-type pendingBoundary struct{ b *effect.Boundary }
+// pendingBoundary is an effect boundary the controller waits at. A call
+// that helper shapes cover names them as candidates beside its own
+// descriptor; the replay completes it under the candidates the model
+// admits (ADR-0017).
+type pendingBoundary struct {
+	a *adapter
+	b *effect.Boundary
+}
 
-func (p pendingBoundary) Effect() string { return p.b.Call.Descriptor.ID }
+func (p *pendingBoundary) Effect() string { return p.b.Call.Descriptor.ID }
+
+func (p *pendingBoundary) Candidates() []string {
+	var ids []string
+	for _, d := range p.b.Call.Candidates {
+		ids = append(ids, d.ID)
+	}
+	return ids
+}
+
+// boundaryShapes names the helper shape of each shape effect.
+var boundaryShapes = map[string]string{
+{{- range .Shapes}}
+	{{q .Effect}}: {{q .Shape}},
+{{- end}}
+}
 
 // Complete executes the call, or injects a transient error, and names the
 // outcome the result classifies as.
-func (p pendingBoundary) Complete(ctx context.Context, inject bool) (string, error) {
-	done, err := CompleteBoundary(ctx, p.b, inject)
+func (p *pendingBoundary) Complete(ctx context.Context, inject bool) (string, error) {
+	outcomes, err := p.CompleteCandidates(ctx, []string{p.Effect()}, inject)
 	if err != nil {
 		return "", err
 	}
-	return done.Outcome, nil
+	return outcomes[p.Effect()], nil
+}
+
+// CompleteCandidates completes the call as each admitted effect, which
+// must share one grouping: a single call, or the helper shapes of one
+// group, whose invocation it completes every inner call of, injecting the
+// error where the helper fails and holding the call or the return that
+// follows. The result classifies as an outcome of each admitted effect.
+func (p *pendingBoundary) CompleteCandidates(ctx context.Context, admitted []string, inject bool) (map[string]string, error) {
+	shape := boundaryShapes[admitted[0]]
+	for _, id := range admitted[1:] {
+		if cr.ShapeGroup(boundaryShapes[id]) != cr.ShapeGroup(shape) {
+			return nil, &conformance.Failure{Category: conformance.CategoryTool, Err: fmt.Errorf("the call may complete %s, which the replay groups differently (ADR-0017)", strings.Join(admitted, ", "))}
+		}
+	}
+	var failed error
+	if shape == "" {
+		done, err := CompleteBoundary(ctx, p.b, inject)
+		if err != nil {
+			return nil, err
+		}
+		failed = done.Result.Err
+	} else {
+		inv := cr.NewShapeInvocation(shape, admitted, p.b.Call)
+		b := p.b
+		for {
+			injected := inject && inv.Injectable(b.Call)
+			done, err := CompleteBoundary(ctx, b, injected)
+			if err != nil {
+				return nil, err
+			}
+			inject = inject && !injected
+			inv.Record(done.Result)
+			next, end, err := p.a.take(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if end != nil {
+				p.a.heldEnd = end
+				break
+			}
+			if !inv.Accept(next.Call) {
+				p.a.held = next
+				break
+			}
+			b = next
+		}
+		failed = inv.Err()
+	}
+	outcomes := map[string]string{}
+	for _, id := range admitted {
+		outcomes[id] = ClassifyBoundary(id, failed)
+	}
+	return outcomes, nil
 }
 {{if .Contained}}
 // replaySchedule classifies the model's actions for the contained replay.
 func replaySchedule() conformance.Schedule {
 	s := conformance.Schedule{Begin: {{q .Begin}}, Finish: []string{ {{- range $i, $f := .Finish}}{{if $i}}, {{end}}{{q $f}}{{end -}} }, Effects: map[string]conformance.EffectEvent{}, Unobserved: map[string]bool{ {{- range $i, $e := .Unobserved}}{{if $i}}, {{end}}{{q $e}}: true{{end -}} }}
 	for name, o := range BoundaryOutcomes() {
-		s.Effects[name] = conformance.EffectEvent{Effect: o.Effect, Outcome: o.Outcome, Error: o.Inject}
+		s.Effects[name] = conformance.EffectEvent{Effect: o.Effect, Outcome: o.Outcome, Error: o.Inject, Silent: o.Silent}
 	}
 	return s
 }
@@ -987,3 +1152,11 @@ func {{.Func}}(r *{{.Receiver}}{{range .Params}}, {{.Name}} {{.Type}}{{end}}) {
 {{- end}}
 }
 `
+
+// restScope renders the REST scope of a kind for the fake API's mapper.
+func restScope(clusterScoped bool) string {
+	if clusterScoped {
+		return "meta.RESTScopeRoot"
+	}
+	return "meta.RESTScopeNamespace"
+}

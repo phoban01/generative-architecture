@@ -191,6 +191,11 @@ func (w *Worker) Close() error { return w.group.Close() }
 // model's vocabulary: success, error, requeue, after or errorAfter, as the
 // finish events of BuildGroupModel are named. An error with a delay is
 // errorAfter; controller-runtime itself ignores the delay of an error.
+// Err is the error the last invocation returned, nil for none. A replay
+// reports it beside a conformance finding, so a controller that fails
+// where the model performs an effect names its reason.
+func (w *Worker) Err() error { return w.err }
+
 func (w *Worker) Outcome() string {
 	switch {
 	case w.err != nil && w.result.RequeueAfter > 0:

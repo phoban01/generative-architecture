@@ -222,6 +222,26 @@ func runAdapter(g globals, ev evidence, paths []string, extra map[string]string)
 	var pkg string
 	cmdDir := root
 	if ev.project.Pinned() {
+		// Files beneath the module cache cannot be overlaid, so the inject
+		// files of the gates go into a writable copy of the pinned module
+		// that the scratch module replaces the requirement with.
+		moduleDir := ""
+		if len(replace) > 0 {
+			moduleDir = filepath.Join(tmp, scratchModuleDir)
+			if err := copyModuleTree(root, moduleDir); err != nil {
+				return nil, fmt.Errorf("copy of the pinned module: %w", err)
+			}
+			for original, file := range replace {
+				rel, err := filepath.Rel(root, original)
+				if err != nil || strings.HasPrefix(rel, "..") {
+					return nil, fmt.Errorf("overlay file %s is outside the pinned module %s", original, root)
+				}
+				if err := copyFile(file, filepath.Join(moduleDir, rel)); err != nil {
+					return nil, err
+				}
+			}
+			replace = map[string]string{}
+		}
 		mainDir := filepath.Join(tmp, "adapter")
 		if err := os.MkdirAll(mainDir, 0o755); err != nil {
 			return nil, err
@@ -235,7 +255,7 @@ func runAdapter(g globals, ev evidence, paths []string, extra map[string]string)
 				return nil, err
 			}
 		}
-		if err := writeScratchModule(tmp, ev.project.Spec.Module, ev.project.Spec.Version); err != nil {
+		if err := writeScratchModule(tmp, ev.project.Spec.Module, ev.project.Spec.Version, moduleDir != ""); err != nil {
 			return nil, err
 		}
 		pkg, cmdDir = "./adapter", tmp
@@ -314,19 +334,20 @@ func libraryRequirement() (string, error) {
 }
 
 // writeScratchModule writes the go.mod of a scratch module in dir that
-// requires the pinned project module and this library, and tidies it from
-// the module cache.
-func writeScratchModule(dir, module, version string) error {
+// requires the pinned project module and this library, and tidies it. The
+// combined module graph may need modules the cache lacks, so the tidy
+// fetches through the proxy arch was run with, not offline.
+func writeScratchModule(dir, module, version string, local bool) error {
 	library, err := libraryRequirement()
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(scratchModule(module, version, library)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(scratchModule(module, version, library, local)), 0o644); err != nil {
 		return err
 	}
 	tidy := exec.Command("go", "mod", "tidy")
 	tidy.Dir = dir
-	tidy.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off")
+	tidy.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GOPROXY="+moduleProxy)
 	var stderr bytes.Buffer
 	tidy.Stderr = &stderr
 	if err := tidy.Run(); err != nil {
@@ -335,13 +356,54 @@ func writeScratchModule(dir, module, version string) error {
 	return nil
 }
 
+// scratchModuleDir is the directory of the scratch module that holds the
+// writable copy of the pinned module.
+const scratchModuleDir = "module"
+
+// copyModuleTree copies the regular files under src to dst, keeping the layout.
+func copyModuleTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		return copyFile(p, filepath.Join(dst, rel))
+	})
+}
+
+// copyFile copies one file, creating the directories of dst.
+func copyFile(src, dst string) error {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, 0o644)
+}
+
 // scratchModule is the go.mod of a scratch module that requires the pinned
 // project module at its version and this library as library says, at the
-// Go version arch runs on.
-func scratchModule(module, version, library string) string {
+// Go version arch runs on. With local set, a writable copy of the module
+// under scratchModuleDir replaces the requirement.
+func scratchModule(module, version, library string, local bool) string {
 	goVersion := strings.TrimPrefix(runtime.Version(), "go")
 	if i := strings.IndexAny(goVersion, "- "); i > 0 {
 		goVersion = goVersion[:i]
 	}
-	return fmt.Sprintf("module archreplay\n\ngo %s\n\nrequire %s %s\n%s", goVersion, module, version, library)
+	mod := fmt.Sprintf("module archreplay\n\ngo %s\n\nrequire %s %s\n%s", goVersion, module, version, library)
+	if local {
+		mod += fmt.Sprintf("replace %s => ./%s\n", module, scratchModuleDir)
+	}
+	return mod
 }

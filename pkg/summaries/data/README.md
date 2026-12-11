@@ -113,3 +113,7 @@ they agree nothing is written (`same`); when they differ the condition is
 patched to the pause state (`patched`). `$isPaused` and `$changed` are the
 caller's two bool results, abstraction locals the assignment names. The
 pause annotation on the object itself is not read.
+
+An outcome marked `silent: true` is a success outcome the helper reaches
+without a client call: `noOwner` and `same`. The replay cannot observe it
+and takes it as a free step (ADR-0017).

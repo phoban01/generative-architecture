@@ -308,7 +308,7 @@ func (c controllerModel) profile() (cr.GroupProfile, error) {
 		return cr.GroupProfile{}, fmt.Errorf("controller %s: key %s is not an abstracted object", c.decl.Name, c.decl.Key)
 	}
 	return cr.GroupProfile{Name: c.name, MaxTicks: c.maxTicks, Controllers: []cr.ModelController{{
-		Name: c.decl.Name, Queue: c.decl.Queue, Workers: c.decl.Workers, RetryTicks: c.decl.RetryTicks, AfterTicks: c.decl.RetryTicks,
+		Name: c.decl.Name, Queue: c.decl.Queue, Workers: c.decl.Workers, RetryTicks: c.decl.RetryTicks, AfterTicks: afterTicks(c.decl),
 		Keys: []cr.ModelKey{{ID: key.ID, Namespace: key.Namespace, Name: key.Name}},
 	}}}, nil
 }
@@ -696,3 +696,12 @@ func (c controllerModel) choiceActions() []model.Action {
 
 // identifierPattern matches a bare model identifier.
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// afterTicks is the requeue delay of the controller in ticks: the declared
+// afterTicks, or the retry delay when the declaration leaves it out.
+func afterTicks(c project.Controller) int {
+	if c.AfterTicks > 0 {
+		return c.AfterTicks
+	}
+	return c.RetryTicks
+}

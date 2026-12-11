@@ -89,7 +89,7 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		switch {
 		case n.Kind == ir.OpGet && n.Consistency == ir.ConsistencyCached:
 			cached[obj.object.ID], read[obj.object.ID] = true, true
-		case n.Kind == ir.OpGet:
+		case n.Kind == ir.OpGet, n.Kind == shapeOwnerRead:
 			read[obj.object.ID] = true
 		default:
 			written[obj.object.ID] = true
@@ -97,17 +97,6 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 		effects = append(effects, effectNode{id: n.Effect, name: names[strconv.Itoa(n.ID)], operation: n.Kind, consistency: n.Consistency, object: obj.object})
 	}
 	sort.Slice(effects, func(i, j int) bool { return effects[i].name < effects[j].name })
-	for _, e := range effects {
-		// A Cluster API helper shape (ADR-0015) is one effect of the model
-		// but several client calls, or none, of the implementation: the
-		// owner read performs no call without an owner reference, the pause
-		// check patches only when the condition differs, and the patch
-		// helper sends the object and its status in separate requests. The
-		// client proxy observes single calls, so it cannot complete them.
-		if project.Shapes[e.operation] || e.operation == summaries.ShapeMergePatch {
-			return nil, fmt.Sprintf("effect %s has shape %s, which the replay cannot observe as one client call (ADR-0015)", e.id, e.operation), nil
-		}
-	}
 	var changed, cachedIDs []string
 	for _, id := range sortedObjectIDs(*gen.abs) {
 		if read[id] && !written[id] {
@@ -131,6 +120,8 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 	}
 	library := summaries.Builtin()
 	var events []adaptergen.BoundaryEvent
+	var shapes []adaptergen.ReplayShape
+	shaped := map[string]bool{}
 	targets := map[string]ir.ObjectRef{}
 	for _, e := range effects {
 		if e.external {
@@ -157,7 +148,15 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 			return nil, "", fmt.Errorf("effect %s: %w", e.id, err)
 		}
 		for _, out := range s.Outcomes {
-			events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id, Outcome: out.Name, Class: out.Error})
+			events = append(events, adaptergen.BoundaryEvent{Name: e.name + "_" + out.Name, Effect: e.id, Outcome: out.Name, Class: out.Error, Silent: out.Silent})
+		}
+		// A Cluster API helper shape (ADR-0015) is one effect of the model but
+		// several client calls, or none, of the implementation: the replay
+		// groups the calls of one invocation and takes a silent outcome as a
+		// free step (ADR-0017).
+		if (project.Shapes[e.operation] || e.operation == summaries.ShapeMergePatch) && !shaped[e.id] {
+			shaped[e.id] = true
+			shapes = append(shapes, adaptergen.ReplayShape{Effect: e.id, Shape: e.operation})
 		}
 		if e.object.Name != "" {
 			targets[e.id] = ir.ObjectRef{Namespace: e.object.Namespace, Name: e.object.Name}
@@ -210,8 +209,11 @@ func (gen generated) replayAdapter() (map[string][]byte, string, error) {
 	}
 	main.Passthrough = o.passthrough
 	// A model with choices replays contained (ADR-0016): the trace
-	// schedules the environment and the controller takes its own path.
-	main.Contained = hasChoices(*gen.spec)
+	// schedules the environment and the controller takes its own path. So
+	// does a model with helper shapes, whose silent outcomes the replay
+	// cannot observe (ADR-0017).
+	main.Shapes = shapes
+	main.Contained = hasChoices(*gen.spec) || len(shapes) > 0
 	main.Begin = eventBegin
 	main.Finish = []string{eventFinish, eventFinishError, eventFinishRequeue, eventFinishAfter, eventFinishErrorAfter}
 	if main.Queue, err = o.profile.QueueOf(o.profile.Controllers[0]); err != nil {
@@ -260,12 +262,16 @@ func (gen generated) replayMain(o controllerOutput, cached, listed map[string]bo
 		}
 		r.Indexes = append(r.Indexes, adaptergen.ReplayIndex{Resource: res.GVK, Field: key, OwnerKind: kind})
 	}
+	manifests, reason, err := replayManifests(o.decl, filepath.Dir(gen.projectPath), *gen.abs)
+	if err != nil || reason != "" {
+		return r, reason, err
+	}
 	for _, res := range gen.abs.Spec.Resources {
 		t, ok := o.goTypes[res.GVK]
 		if !ok {
 			return r, fmt.Sprintf("the reconciler holds no %s, so the adapter cannot register its Go type", res.GVK.Kind), nil
 		}
-		r.Types = append(r.Types, adaptergen.ReplayType{Import: t.pkg, Name: t.name, Resource: res.GVK})
+		r.Types = append(r.Types, adaptergen.ReplayType{Import: t.pkg, Name: t.name, Resource: res.GVK, ClusterScoped: o.clusterScoped[res.GVK]})
 		for _, obj := range res.Objects {
 			exists, err := existsInitial(gen.project.Spec.Initial, obj.ID)
 			if err != nil {
@@ -274,13 +280,13 @@ func (gen generated) replayMain(o controllerOutput, cached, listed map[string]bo
 			if exists == "false" {
 				continue
 			}
-			fixture := adaptergen.ReplayObject{Resource: res.GVK, Namespace: obj.Namespace, Name: obj.Name, Cached: cached[obj.ID], Listed: listed[obj.ID] && !cached[obj.ID]}
+			fixture := adaptergen.ReplayObject{Resource: res.GVK, Namespace: obj.Namespace, Name: obj.Name, Manifest: manifests[obj.ID], Cached: cached[obj.ID], Listed: listed[obj.ID] && !cached[obj.ID]}
 			for _, f := range res.Fields {
 				literal, ok := initialValue(gen.project.Spec.Initial, res, obj.ID, f)
 				if !ok {
 					literal = abstraction.Initial(f.Type)
 				}
-				fixture.Fields = append(fixture.Fields, adaptergen.ReplayValue{Path: abstraction.JSONPath(f.Path), Type: f.Type, Literal: literal})
+				fixture.Fields = append(fixture.Fields, adaptergen.ReplayValue{Path: abstraction.JSONPath(f.Path), Type: f.Type, Literal: literal, Keyed: adaptergen.KeyedOf(res, f.Path)})
 			}
 			r.Objects = append(r.Objects, fixture)
 		}

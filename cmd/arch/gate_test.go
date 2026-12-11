@@ -119,7 +119,13 @@ func mustLoadProject(t *testing.T, path string) project.Project {
 // adapter builds in, and the library requirement arch built from source
 // takes from ARCH_LIBRARY.
 func TestScratchModule(t *testing.T) {
-	mod := scratchModule("example.com/provider/v2", "v2.13.1", "require example.com/lib v0.1.0\n")
+	mod := scratchModule("example.com/provider/v2", "v2.13.1", "require example.com/lib v0.1.0\n", false)
+	if strings.Contains(mod, "replace example.com/provider/v2") {
+		t.Errorf("go.mod replaces the module without a local copy:\n%s", mod)
+	}
+	if local := scratchModule("example.com/provider/v2", "v2.13.1", "", true); !strings.HasSuffix(local, "\nreplace example.com/provider/v2 => ./module\n") {
+		t.Errorf("go.mod lacks the replace of the local copy:\n%s", local)
+	}
 	for _, want := range []string{"module archreplay\n", "\ngo 1.", "\nrequire example.com/provider/v2 v2.13.1\nrequire example.com/lib v0.1.0\n"} {
 		if !strings.Contains(mod, want) {
 			t.Errorf("go.mod lacks %q:\n%s", want, mod)

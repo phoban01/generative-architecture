@@ -1,6 +1,6 @@
 # ADR-0016: Replay of controllers with choices, outside statements and external effects
 
-Status: accepted (2026-12-06); points 2 to 4 are built, point 1 is open
+Status: accepted (2026-12-06); built (points 2 to 4 on 2026-12-06, point 1 on 2026-12-07)
 
 ## Context
 

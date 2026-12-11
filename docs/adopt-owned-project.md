@@ -266,6 +266,9 @@ spec:
       name: mirror
       workers: 1
       retryTicks: 2
+      # afterTicks is the delay of a RequeueAfter in ticks, one tick per
+      # second; it defaults to retryTicks.
+      afterTicks: 2
       key: source
       effects:
         - call: sigs.k8s.io/controller-runtime/pkg/client.Client.Get
@@ -368,7 +371,10 @@ spec:
   lists the kinds the controller's libraries read that the model does not
   abstract, such as a credential, each as `type: <import path>.<Name>`
   with `objects`, YAML manifests the replay serves and never lets the
-  controller write (ADR-0016).
+  controller write (ADR-0016). `replay.objects` lists YAML base manifests
+  of abstracted objects; a fixture starts from its manifest, which
+  carries what the abstraction does not select, such as a region or a
+  condition's reason, and the `initial` values apply on top (ADR-0017).
 - A reconciler field that holds an interface, or a function returning
   one, among whose methods are declared external effects is a gate the
   replay fills; the field may be unexported. A released call reaches a
@@ -454,7 +460,11 @@ arch --project examples/configmirror/project.yaml --out /tmp/configmirror render
   the controller `pinned` and those it only `contained`, lists the
   choice locals the run left `free`, lists the external effects no gate
   reaches as `unobserved`, and records the `clock` instant
-  (ADR-0016). The module must require the library for the adapter to
+  (ADR-0016). A helper shape of ADR-0015 is one effect over the client
+  calls of one helper invocation; a call that several shapes cover
+  completes under every one the model admits, and an outcome the
+  helper reaches without a call, `noOwner` or `same`, is a free step
+  (ADR-0017). The module must require the library for the adapter to
   build; the upstream guide shows how.
 
 - `arch check --mutations mutations.yaml` also runs a `MutationSuite`: each

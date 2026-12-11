@@ -81,12 +81,16 @@ func environmentCycle(obj *unstructured.Unstructured, values []any, path ...stri
 	if err != nil {
 		return err
 	}
-	next := values[0]
+	return unstructured.SetNestedField(obj.Object, environmentNext(current, values), path...)
+}
+
+// environmentNext is the value after current in values, or the first
+// value when current is not among them.
+func environmentNext(current any, values []any) any {
 	for i, v := range values {
 		if v == current {
-			next = values[(i+1)%len(values)]
-			break
+			return values[(i+1)%len(values)]
 		}
 	}
-	return unstructured.SetNestedField(obj.Object, next, path...)
+	return values[0]
 }

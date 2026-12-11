@@ -47,8 +47,10 @@ func TestValidateModelDeclarations(t *testing.T) {
 		"duplicate callee": {func(s *Spec) {
 			s.Controllers[0].Effects = append(s.Controllers[0].Effects, s.Controllers[0].Effects[0])
 		}, "declared twice"},
-		"negative max ticks": {func(s *Spec) { s.Runtime.MaxTicks = -1 }, "positive"},
-		"empty replay":       {func(s *Spec) { s.Controllers[0].Replay = &Replay{} }, "declares nothing"},
+		"negative max ticks":     {func(s *Spec) { s.Runtime.MaxTicks = -1 }, "positive"},
+		"empty replay":           {func(s *Spec) { s.Controllers[0].Replay = &Replay{} }, "declares nothing"},
+		"negative afterTicks":    {func(s *Spec) { s.Controllers[0].AfterTicks = -1 }, "afterTicks must not be negative"},
+		"absolute replay object": {func(s *Spec) { s.Controllers[0].Replay = &Replay{Objects: []string{"/etc/awscluster.yaml"}} }, "relative to the project document"},
 		"instant without clock": {func(s *Spec) {
 			s.Controllers[0].Replay = &Replay{Instant: "2026-01-01T00:00:00Z"}
 		}, "needs a clock field"},

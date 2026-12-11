@@ -124,9 +124,9 @@ status:
       - path: examples/configmirror/generate.go
         sha256: e08ec966fc4adb19da7e31d11fb05a7cdbc1bcd12a2399ec4e5b4ad2a9ce3c34
       - path: examples/configmirror/generated/environment_generated.go
-        sha256: df66c41e265bb4f8e09056b0481a315cda12eabaa67238fd44a8cf33b3274cc3
+        sha256: c77b46cd195d70841eac24f4615584d77460712e8a9fbce8d27abefce0ee00f4
       - path: examples/configmirror/generated/gating_generated.go
-        sha256: b38498cade5ad5407854b896e32276b40e6c72883217adf170c481efc77e34ba
+        sha256: e114705bd6de99c1bfeaf2cd679f15663777806a904c7f0c60327e34f3fe6572
       - path: examples/configmirror/generated/projection_generated.go
         sha256: 32f1f01d0f1ad599b5763856fa40cae50b0a13795490e721b48391043c198aa8
       - path: examples/configmirror/generated/runtime_generated.go
@@ -140,25 +140,27 @@ status:
       - path: go.sum
         sha256: ed5af2f8d19b41f7406479adef9ab0a7ee5430f55509febeba1c7d3c877d7348
       - path: pkg/abstraction/abstraction.go
-        sha256: 68be23f8fe2218b533a257b329b0d07e2773e08173ad4f0b594113c751c9d9bc
+        sha256: fcd78b473e32c515672a38c27e003b329dc518ce38469b1d411497380b19e528
       - path: pkg/adaptergen/abstraction.go
-        sha256: 779e2b4f967554859ff90b4e23d5cf0cde50c2c5506724646fc0591894974a07
+        sha256: 5710c0d210e950561e78b136516d6b3663e4fe601c9bdb0b629ae6c399dd8872
       - path: pkg/adaptergen/environment.go
         sha256: f0a472a2fb390c29accd17aa44041b92de4c594eeeaf6359f79d8b600958f819
       - path: pkg/adaptergen/gating.go
-        sha256: 979bc0f0560deff2a7d9a9c9bb639261e2e2c77e238c28eb270b9d27f135fbdd
+        sha256: af8af960b232e19bbbd2afda9fb5ab531ab86b853eecc728f8732d45bf13dd78
       - path: pkg/adaptergen/generate.go
-        sha256: 23ba80818bb0ad6700cfaf1cef2be9861c32ab5ecfdbc08753934efb37907284
+        sha256: 7a4f0476befe5d61aa50836dbca3481027499bca91346c0c30bee8c973118e7b
       - path: pkg/adaptergen/invocation.go
         sha256: 036fd743f7d53b2751c987506353e1aca9d5bd82a5a2fbd949c8e6fbc43babd5
+      - path: pkg/adaptergen/keyed.go
+        sha256: 1b3fa5c148ab825323a830d688c2e720460b6c24f17f70b635e68de4a027c8a2
       - path: pkg/adaptergen/projection.go
-        sha256: 946941a3b628edfceef04d52a2806d5ddfe3f353973ca1ae613275208c789cd6
+        sha256: 3b12d73093a7ee6926017c9a14c5b990941d9c48d94ed8d91720e12f4e57ac2a
       - path: pkg/adaptergen/proxy.go
         sha256: 80d06f4552a8c3fec10a0a10cf80df6f136d98de6f57bafa9ca73a33eea29642
       - path: pkg/adaptergen/references.go
         sha256: 48a15572b9bd7ffb46bc0bc51b91b5a38a4ddcd6a40be836dadc63a910b3cf30
       - path: pkg/adaptergen/replay.go
-        sha256: 4f467d6a5dbab56c939a45431fbe1ee6fc31fda33745f13dddc66a6a24a8856c
+        sha256: 448b3cffa764c04ce565674594652daccc1c052e2504c79c87844fe7c2090732
       - path: pkg/adaptergen/runtime.go
         sha256: a4821cd300e827e75f168607d7e83ea79be81873b3ed5f1526585dddb08e880b
       - path: pkg/adaptergen/stub.go
@@ -190,7 +192,7 @@ status:
       - path: pkg/composition/report.go
         sha256: 059d2e568b70a69933b9399cb75f0e7c7e4fdebe85baa92151c8795b73e3e669
       - path: pkg/conformance/contained.go
-        sha256: 0a40471e63623fef56ae306db615f26b6416fc8f5194bf6a8332ee34434f3da9
+        sha256: 2003339d600e4b664af814eb48323418757b90028e2d549b1bff1f49f607f73f
       - path: pkg/conformance/failure.go
         sha256: 5e2e23dd6f3182727e721586b48737fe6f934903f106f0a3536b7fce02058162
       - path: pkg/conformance/minimize.go
@@ -202,7 +204,7 @@ status:
       - path: pkg/contracts/contracts.go
         sha256: 45a24f778917ab6a7e2029ebbcf34b9272c0dcf7e52fcd40a877eaaedd237388
       - path: pkg/controllerruntime/client.go
-        sha256: 890d49aef407dc9b2db606b056a33726288851ad883c9e15c326231a96bb837a
+        sha256: fcc9ca7d8562763195464ad1ab65558a9ae6316e8be2478dcfbfcb3d00d0c809
       - path: pkg/controllerruntime/dynamic.go
         sha256: 1c0499358e0f0f10b6e6c24e607de33784886460bcabee2a4a667848d16ba138
       - path: pkg/controllerruntime/group.go
@@ -223,12 +225,14 @@ status:
         sha256: cdb485f23e2980e5c02b4b6bd13919de680ea2437f3b8834ee83f52ba6d5c49a
       - path: pkg/controllerruntime/queue_model.go
         sha256: dbbb77f6b18152bd8d5d1efe0927d4a6a84f70b58afe6057b3d9a7ada078ac18
+      - path: pkg/controllerruntime/shape.go
+        sha256: 9307207e0d19f2a4ae510372b0a923c64f5e6bc9c28ee32b739481a8da616734
       - path: pkg/controllerruntime/watch.go
         sha256: b3869f7ca4246ad66eafce120e68eb509e78ebd332a7e78104522d28b0481ae8
       - path: pkg/controllerruntime/worker.go
-        sha256: cf5c698dc8e51912103a0a2f79419b7c8085e8951fa52c57143724a8eaba1fb5
+        sha256: ea525d4c603ab7f67a48c19912ee79844e729f0387cef4274f033a48122bedd0
       - path: pkg/effect/effect.go
-        sha256: 14a06ef2ce7ce2823524e8e404e725589fe9f275899fb5fd7ca3d64dcf5379a0
+        sha256: 9d24a173124cd9897a3a036ae0e225ad2aff91c2ffa1b68243fb5910219cb9af
       - path: pkg/expr/cel.go
         sha256: d6942bd95238f8708fbf0a7e47debe4a3499e23cf80e45ccecbde948ff6fc8e9
       - path: pkg/expr/concat.go
@@ -344,7 +348,7 @@ status:
       - path: pkg/process/summaries.go
         sha256: 1b441a02d6228bdd4a62bc572ffc67373f4f219ec7b334a8e26bcf2bc5a381cf
       - path: pkg/project/model.go
-        sha256: c89c1c6276a3af75875214654dd1e22d3af0a11694c2236d2142844989740709
+        sha256: dbbf2f64175e08d479857b5eeaa0cb794dcb9fc12a8f6a4a12f82f8b05f7e5ad
       - path: pkg/project/project.go
         sha256: 2d97ef6ac55e5e3a3709591bbc389c3a744295a11737e33fe77898fef844cb51
       - path: pkg/protocol/protocol.go
@@ -382,7 +386,7 @@ status:
       - path: pkg/sourcegen/types.go
         sha256: e4cff4356044356acc183a7952658c00eda6ce762c34b7de763e9d421b7910cd
       - path: pkg/summaries/data/README.md
-        sha256: 840896cf0699857b8feb9d3002493f7317021c82fef1a6ab44504fd4fe29e587
+        sha256: 0f9868ac5a38a42ef32a461f788d846b22677288b240332fb6a058ab28f58498
       - path: pkg/summaries/data/create.yaml
         sha256: dc575d00ce4a10e8687f5e38f58bb071a1b3415dfe85f186f49cf7c1ffd940fc
       - path: pkg/summaries/data/delete.yaml
@@ -394,11 +398,11 @@ status:
       - path: pkg/summaries/data/mergepatch.yaml
         sha256: 67bdd1d4a70a2ee39dec03269d5eabce3d294089394e0cd0e664b0f046a1a0d1
       - path: pkg/summaries/data/ownerread.yaml
-        sha256: 63d485d653b5bc34e37e7fa2c8f880c4324213c81e8f15df97071d8daae0e7ed
+        sha256: 797f6506805b58187f5604120f6150028c6b3d2be2d54278959ffdbffadeee98
       - path: pkg/summaries/data/patch.yaml
         sha256: 11ca06e85f713fbaac84e5ce65ffe83622f4f38d20658e4d2d540c950bb36d3b
       - path: pkg/summaries/data/pausedcondition.yaml
-        sha256: d104479bc97177cf77deb28e1fbbb51c861eb2c13d064b036e22742b2ef72654
+        sha256: b27f28d5991d8fe206da72f8741ec41766ffd5712e278cdc25cf8bfc071fc120
       - path: pkg/summaries/data/update.yaml
         sha256: 8f804da1d4a84daa5799e1605ebc9011aeb309d1a658998270ad449f69814732
       - path: pkg/summaries/object.go
@@ -406,7 +410,7 @@ status:
       - path: pkg/summaries/registry.go
         sha256: bd08f77864a7e1691166cc6f9b3fe09b6184662284485c2992b0210f6487b0be
       - path: pkg/summaries/summary.go
-        sha256: 691bf2a3418e6a82aad2d46a6d01ade79d3919376c90d2b0ba8b65690c72993f
+        sha256: ae4d864256b03b5f60fec062e4aca84f0b97e39d46bd0a9226620ad82a08ec9e
       - path: pkg/watchmodel/mapping.go
         sha256: 882a3981dda3a5be209c98dd9be16f46daeb5740bb80af6f2166434e825d0a1d
       - path: pkg/watchmodel/model.go

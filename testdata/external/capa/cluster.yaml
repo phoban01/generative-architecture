@@ -54,6 +54,8 @@ spec:
       name: awscluster
       workers: 1
       retryTicks: 2
+      # The reconcile asks for a requeue after 15 seconds.
+      afterTicks: 15
       key: ac
       effects:
         - call: sigs.k8s.io/controller-runtime/pkg/client.Reader.Get
@@ -121,6 +123,17 @@ spec:
         sigs.k8s.io/cluster-api/util/predicates.ResourceHasFilterLabel: pass
         sigs.k8s.io/cluster-api/util/predicates.ResourceIsNotExternallyManaged: pass
         sigs.k8s.io/cluster-api/util/predicates.ClusterUnpaused: pass
+      # The replay serves the controller identity and the dependent machines
+      # outside the model, and starts the abstracted objects from base
+      # manifests (ADR-0016, ADR-0017).
+      replay:
+        passthrough:
+          - type: sigs.k8s.io/cluster-api-provider-aws/v2/api/v1beta2.AWSClusterControllerIdentity
+            objects: [replay/identity.yaml]
+          - type: sigs.k8s.io/cluster-api-provider-aws/v2/api/v1beta2.AWSMachine
+        objects:
+          - replay/awscluster.yaml
+          - replay/cluster.yaml
       mappings:
         r.requeueAWSClusterForUnpausedCluster: field:Spec.InfrastructureRef.Name
   initial:

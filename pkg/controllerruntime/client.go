@@ -55,11 +55,25 @@ func (o Observer) gvkFor(obj runtime.Object) (schema.GroupVersionKind, error) {
 // observe looks up the effect and runs fn through the hook. fn returns the
 // detached snapshot of a successful call, or nil when the call has none.
 func (o Observer) observe(ctx context.Context, gvk schema.GroupVersionKind, operation, consistency string, key client.ObjectKey, submitted map[string]any, options map[string]string, fn func() (map[string]any, error)) error {
-	d, err := o.Registry.LookupFor(o.Actor, effect.Resource{Group: gvk.Group, Version: gvk.Version, Kind: gvk.Kind}, operation, consistency)
-	if err != nil {
+	resource := effect.Resource{Group: gvk.Group, Version: gvk.Version, Kind: gvk.Kind}
+	d, err := o.Registry.LookupFor(o.Actor, resource, operation, consistency)
+	// The helper shapes of the resource that cover the operation are
+	// candidates beside the call's own descriptor, or instead of one
+	// (ADR-0017).
+	covering := coveringDescriptors(o.Registry, o.Actor, resource, operation)
+	var candidates []effect.Descriptor
+	switch {
+	case err != nil && len(covering) == 0:
 		return err
+	case err != nil:
+		d = covering[0]
+		if len(covering) > 1 {
+			candidates = covering
+		}
+	case len(covering) > 0:
+		candidates = append([]effect.Descriptor{d}, covering...)
 	}
-	call := effect.Call{Descriptor: d, Key: effect.Key{Namespace: key.Namespace, Name: key.Name}, Submitted: submitted, Options: options}
+	call := effect.Call{Descriptor: d, Key: effect.Key{Namespace: key.Namespace, Name: key.Name}, Submitted: submitted, Options: options, Operation: operation, Candidates: candidates}
 	execute := func() effect.Result {
 		snapshot, err := fn()
 		if err != nil {

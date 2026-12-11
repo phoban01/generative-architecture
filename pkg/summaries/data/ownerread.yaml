@@ -19,6 +19,7 @@ spec:
             $snapshot: $cache
             $snapshotVersion: $cacheVersion
         - name: noOwner
+          silent: true
           guard: '!$hasOwner'
         - name: notFound
           guard: $hasOwner && !$exists

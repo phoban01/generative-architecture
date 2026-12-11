@@ -41,6 +41,10 @@ type Outcome struct {
 	Guard   string            `yaml:"guard"`
 	Updates map[string]string `yaml:"updates,omitempty"`
 	Error   string            `yaml:"error,omitempty"`
+	// Silent marks a success outcome of a helper shape that performs no
+	// client call, such as an owner read with no owner reference; the
+	// replay cannot observe it and takes it as a free step (ADR-0017).
+	Silent bool `yaml:"silent,omitempty"`
 }
 
 // Summary lists the outcomes of one operation at one read consistency.
@@ -105,6 +109,9 @@ func (o Outcome) Validate() error {
 	if o.Guard == "" {
 		return fmt.Errorf("outcome %s: guard is required", o.Name)
 	}
+	if o.Silent && o.Error != "" {
+		return fmt.Errorf("outcome %s: a silent outcome is a success outcome, not an error", o.Name)
+	}
 	if o.Error != "" && !errorClasses[o.Error] {
 		return fmt.Errorf("outcome %s: unknown error %q; expected notFound, alreadyExists, conflict or transient", o.Name, o.Error)
 	}
@@ -114,7 +121,7 @@ func (o Outcome) Validate() error {
 // Instantiate substitutes bindings into the guard and updates, including
 // the update targets.
 func (o Outcome) Instantiate(bindings map[string]string) (Outcome, error) {
-	out := Outcome{Name: o.Name, Error: o.Error}
+	out := Outcome{Name: o.Name, Error: o.Error, Silent: o.Silent}
 	var err error
 	if out.Guard, err = Substitute(o.Guard, bindings); err != nil {
 		return out, fmt.Errorf("outcome %s: %w", o.Name, err)

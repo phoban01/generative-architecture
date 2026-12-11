@@ -98,6 +98,8 @@ func TestGenerateReplayMain(t *testing.T) {
 		`scheme.AddKnownTypes(gv, &p1.ConfigMap{}, &p1.ConfigMapList{})`,
 		`unstructured.SetNestedField(obj.Object, "a", "data", "value")`,
 		`cache = append(cache, obj.DeepCopy())`,
+		`WithRESTMapper(newMapper())`,
+		`mapper.Add(schema.GroupVersionKind{Group: "", Version: "v1", Kind: "ConfigMap"}, meta.RESTScopeNamespace)`,
 	} {
 		if !strings.Contains(string(src), want) {
 			t.Errorf("generated program lacks %q", want)
@@ -308,4 +310,38 @@ func TestGenerateReplayMainGates(t *testing.T) {
 			t.Error("an invalid gate or passthrough was generated")
 		}
 	}
+}
+
+// A replay with helper shapes is contained: the program groups the inner
+// calls of one invocation and classifies them together (ADR-0017).
+func TestGenerateReplayMainShapes(t *testing.T) {
+	r := configMirrorReplay()
+	r.Shapes = []adaptergen.ReplayShape{{Effect: "readSource", Shape: "ownerRead"}}
+	if _, err := adaptergen.GenerateReplayMain("main", r); err == nil || !strings.Contains(err.Error(), "must be contained") {
+		t.Fatalf("shapes without a contained replay must be refused, got %v", err)
+	}
+	r.Contained, r.Begin, r.Finish = true, "begin", []string{"finish", "finishError"}
+	src, err := adaptergen.GenerateReplayMain("main", r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"readSource": "ownerRead",`,
+		`inv := cr.NewShapeInvocation(shape, admitted, p.b.Call)`,
+		`Silent: o.Silent}`,
+		`func (p *pendingBoundary) CompleteCandidates(ctx context.Context, admitted []string, inject bool) (map[string]string, error)`,
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("generated program lacks %q", want)
+		}
+	}
+	files := map[string][]byte{"main_generated.go": src}
+	for _, name := range []string{"projection", "environment", "gating", "runtime"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "examples", "configmirror", "generated", name+"_generated.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name+"_generated.go"] = bytes.Replace(b, []byte("package generated"), []byte("package main"), 1)
+	}
+	typecheckPackage(t, files)
 }

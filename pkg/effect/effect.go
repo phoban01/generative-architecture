@@ -64,6 +64,15 @@ type Call struct {
 	// Options are the call's recorded options, such as patchType, patch,
 	// labelSelector or fieldManager. Nil when the call has none.
 	Options map[string]string
+	// Operation is the client operation observed (get, patch, status.patch
+	// and so on), which may differ from the descriptor's when the call is
+	// an inner call of a helper shape (ADR-0017).
+	Operation string
+	// Candidates lists every descriptor the call may complete when the
+	// helper shapes of its resource cover the operation: the descriptor
+	// of its own first, when it has one, then the shapes. The replay keeps
+	// the ones the model admits. Nil for an unambiguous call.
+	Candidates []Descriptor
 }
 type Result struct {
 	Snapshot map[string]any
